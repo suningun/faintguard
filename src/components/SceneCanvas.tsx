@@ -1,876 +1,246 @@
-import { useEffect, useLayoutEffect, useRef, type JSX } from "react"
-import type { Camera, Scenario } from "@/lib/types"
-import { FAINT_COLLAPSE_AT } from "@/sim/bandSimulator"
-import { useSimulatorStore } from "@/store/useSimulatorStore"
+import { useEffect, useRef, type JSX } from "react"
+import type { Camera } from "@/lib/types"
+import type { ReplayFrame } from "@/sim/replay"
+import { SCENES } from "@/sim/sceneMotion"
+import { readReplay, useSimulatorStore } from "@/store/useSimulatorStore"
 
-type SceneCanvasProps = {
-  readonly camera: Camera
-  readonly scenario: Scenario
-  readonly scenarioStartedAt: number
-}
+const WIDTH = 560
+const HEIGHT = 315
 
-type GrassStroke = {
-  readonly offset: number
-  readonly height: number
-  readonly lean: number
-}
-
-type GrassPatch = {
-  readonly x: number
-  readonly y: number
-  readonly opacity: number
-  readonly colorIndex: number
-  readonly strokes: readonly GrassStroke[]
-}
-
-const SCENE_WIDTH = 400
-const SCENE_HEIGHT = 225
-const FRAME_INTERVAL_MS = 1000 / 30
-const SCENARIO_LABELS = {
-  stand: "Standing",
-  walk: "Walking",
-  run: "Running",
-} as const satisfies Partial<Record<Scenario, string>>
-const COLORS = {
-  skyTop: "#AFCFE7",
-  skyHorizon: "#E2ECED",
-  sunCore: "rgba(255, 246, 211, 0.94)",
-  sunGlow: "rgba(255, 242, 195, 0)",
-  farHill: "#A8C3A0",
-  nearHill: "#91B489",
-  treeLeaves: "#789B78",
-  treeLeavesLight: "#91AC83",
-  treeTrunk: "#927C63",
-  grassTop: "#A9C88F",
-  grassBottom: "#83AB75",
-  grassPatches: ["#71926D", "#789A70", "#829E74"],
-  pathTop: "#D8C9A6",
-  pathBottom: "#C2AD83",
-  pathEdge: "rgba(132, 119, 88, 0.28)",
-  personSkin: "#C89170",
-  personHair: "#604C3F",
-  personShirt: "#557F88",
-  personSleeve: "#628D95",
-  firstPersonSleeve: "#778D8A",
-  personPants: "#4D6269",
-  personShoes: "#786D61",
-  band: "#4D91C7",
-  bandScreen: "#34434D",
-  screenHeart: "#E6A6A0",
-  screenText: "#F5F1E8",
-  shadow: "rgba(64, 78, 60, 0.2)",
-  vignetteClear: "rgba(61, 75, 83, 0)",
-} as const
-const RANDOM_SEED = 7_346
-const GRASS_PATCH_ATTEMPTS = 42
-const GRASS_STROKES_MIN = 2
-const GRASS_STROKES_VARIATION = 2
-const GRASS_STROKE_HEIGHT_MIN = 2
-const GRASS_STROKE_HEIGHT_VARIATION = 3
-const GRASS_STROKE_SPREAD = 7
-const GRASS_PATH_CLEARANCE = 12
-const GRASS_SKIP_NEAR_PATH_CHANCE = 0.82
-const GRASS_OPACITY_MIN = 0.12
-const GRASS_OPACITY_VARIATION = 0.1
-const HORIZON_Y = 119
-const GROUND_Y = 128
-const FULL_CIRCLE_RADIANS = Math.PI * 2
-const MAX_PROGRESS = 1
-const MIN_PROGRESS = 0
-const COLLAPSE_DURATION_SECONDS = 0.9
-const COLLAPSE_FALL_ANGLE = Math.PI / 2
-const COLLAPSE_GROUND_DROP = 12
-const POST_COLLAPSE_FADE_SECONDS = 2.8
-const SWAY_SPEED = 2
-const SWAY_AMPLITUDE = 0.04
-const SWAY_RAMP_SECONDS = 3
-const PRE_FAINT_SWAY_SPEED = 1.4
-const PRE_FAINT_SWAY_DISTANCE = 2.2
-const WALKING_SPEED = 4.5
-const RUNNING_SPEED = 9
-const WALKING_STRIDE = 5
-const RUNNING_STRIDE = 10
-const WALKING_BOB = 1.5
-const RUNNING_BOB = 3
-const RUNNING_LEAN = 0.08
-const FIRST_PERSON_TILT_SCALE = 0.015
-const FIRST_PERSON_COLLAPSE_TILT = 0.5
-const FIRST_PERSON_DROP = 58
-const FIRST_PERSON_ARM_BOB = 1.4
-const FIRST_PERSON_ARM_SWAY = 0.08
-const FIRST_PERSON_VIGNETTE_STRENGTH = 0.84
-const PRE_FAINT_VIGNETTE_STRENGTH = 0.52
-const VIGNETTE_INNER_RADIUS = 42
-const VIGNETTE_OUTER_RADIUS = 240
-const VIGNETTE_RGB = "49, 62, 70"
-const DIM_OVERLAY_RGB = "64, 73, 78"
-const TREE_PARALLAX_SCALE = 0.24
-const FAR_HILL_PARALLAX_SCALE = 0.025
-const NEAR_HILL_PARALLAX_SCALE = 0.075
-const GRASS_PARALLAX_SCALE = 0.95
-const PATH_TOP_LEFT = 193
-const PATH_TOP_RIGHT = 207
-const PATH_BOTTOM_LEFT = 80
-const PATH_BOTTOM_RIGHT = 320
-const THIRD_PERSON_FEET_Y = SCENE_HEIGHT * 0.85
-const PERSON_HEAD_CENTER_Y = -93
-const PERSON_HEAD_RADIUS_X = 8
-const PERSON_HEAD_RADIUS_Y = 7
-const PERSON_NECK_TOP = -86
-const PERSON_NECK_HEIGHT = 5
-const PERSON_SHOULDER_Y = -78
-const PERSON_HIP_Y = -43
-const PERSON_ARM_ELBOW_Y = -57
-const PERSON_ARM_WRIST_Y = -40
-const PERSON_EAR_RADIUS_X = 2.4
-const PERSON_EAR_RADIUS_Y = 3
-const PERSON_KNEE_Y = -22
-const FIRST_PERSON_WRIST_X = 265
-const FIRST_PERSON_WRIST_Y = 170
-const FIRST_PERSON_WATCH_WIDTH = 64
-const FIRST_PERSON_WATCH_HEIGHT = 36
-const FIRST_PERSON_SCREEN_WIDTH = 50
-const FIRST_PERSON_SCREEN_HEIGHT = 28
-const FIRST_PERSON_WATCH_OFFSET_X = -6
-const FIRST_PERSON_SCREEN_FONT = "600 12px sans-serif"
-const FIRST_PERSON_SCREEN_TEXT_X = 7
-const FIRST_PERSON_SCREEN_HEART_X = -15
-const FIRST_PERSON_SCREEN_HEART_Y = 0
-const FIRST_PERSON_ARM_ROTATION = -0.04
-const TREE_POSITIONS = [
-  { x: 54, y: 126, scale: 0.72 },
-  { x: 134, y: 129, scale: 0.54 },
-  { x: 337, y: 126, scale: 0.8 },
-] as const
-const GRASS_PATCH_COLORS = COLORS.grassPatches
-
-function createSeededRandom(seed: number): () => number {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1_664_525 + 1_013_904_223) >>> 0
-    return state / 4_294_967_296
-  }
-}
-
-function pathHalfWidthAt(y: number): number {
-  const progress = Math.min(
-    MAX_PROGRESS,
-    Math.max(MIN_PROGRESS, (y - HORIZON_Y) / (SCENE_HEIGHT - HORIZON_Y)),
-  )
-  const topHalfWidth = (PATH_TOP_RIGHT - PATH_TOP_LEFT) / 2
-  const bottomHalfWidth = (PATH_BOTTOM_RIGHT - PATH_BOTTOM_LEFT) / 2
-  return topHalfWidth + (bottomHalfWidth - topHalfWidth) * progress
-}
-
-function createGroundDetails(): readonly GrassPatch[] {
-  const random = createSeededRandom(RANDOM_SEED)
-  const patches: GrassPatch[] = []
-  for (let patchIndex = 0; patchIndex < GRASS_PATCH_ATTEMPTS; patchIndex++) {
-    const x = random() * SCENE_WIDTH
-    const y = GROUND_Y + random() * (SCENE_HEIGHT - GROUND_Y)
-    const nearPath = Math.abs(x - SCENE_WIDTH / 2) < pathHalfWidthAt(y) + GRASS_PATH_CLEARANCE
-    if (nearPath && random() < GRASS_SKIP_NEAR_PATH_CHANCE) continue
-
-    const strokeCount =
-      GRASS_STROKES_MIN + Math.floor(random() * GRASS_STROKES_VARIATION)
-    const strokes = Array.from({ length: strokeCount }, () => ({
-      offset: (random() - 0.5) * GRASS_STROKE_SPREAD,
-      height: GRASS_STROKE_HEIGHT_MIN + random() * GRASS_STROKE_HEIGHT_VARIATION,
-      lean: (random() - 0.5) * 2,
-    }))
-    patches.push({
-      x,
-      y,
-      opacity: GRASS_OPACITY_MIN + random() * GRASS_OPACITY_VARIATION,
-      colorIndex: Math.floor(random() * GRASS_PATCH_COLORS.length),
-      strokes,
-    })
-  }
-  return patches
-}
-
-const GRASS_PATCHES = createGroundDetails()
-
-function wrapPosition(position: number, period: number): number {
-  return ((position % period) + period) % period
-}
-
-function drawSky(ctx: CanvasRenderingContext2D): void {
-  const skyGradient = ctx.createLinearGradient(0, 0, 0, HORIZON_Y + 20)
-  skyGradient.addColorStop(0, COLORS.skyTop)
-  skyGradient.addColorStop(1, COLORS.skyHorizon)
-  ctx.fillStyle = skyGradient
-  ctx.fillRect(0, 0, SCENE_WIDTH, HORIZON_Y + 20)
-
-  const sunGlow = ctx.createRadialGradient(326, 38, 3, 326, 38, 35)
-  sunGlow.addColorStop(0, COLORS.sunCore)
-  sunGlow.addColorStop(1, COLORS.sunGlow)
-  ctx.fillStyle = sunGlow
-  ctx.beginPath()
-  ctx.arc(326, 38, 35, 0, FULL_CIRCLE_RADIANS)
-  ctx.fill()
-}
-
-function drawHillLayer(
-  ctx: CanvasRenderingContext2D,
-  baseY: number,
-  amplitude: number,
-  scroll: number,
-  color: string,
-): void {
-  ctx.save()
-  ctx.translate(-wrapPosition(scroll, SCENE_WIDTH), 0)
+function box(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, w: number, h: number): void {
   ctx.fillStyle = color
-  for (let tileIndex = -1; tileIndex <= 1; tileIndex++) {
-    const tileX = tileIndex * SCENE_WIDTH
-    ctx.beginPath()
-    ctx.moveTo(tileX, baseY)
-    ctx.bezierCurveTo(
-      tileX + 80,
-      baseY - amplitude,
-      tileX + 118,
-      baseY - amplitude * 1.1,
-      tileX + 180,
-      baseY - amplitude * 0.48,
-    )
-    ctx.bezierCurveTo(
-      tileX + 250,
-      baseY + amplitude * 0.08,
-      tileX + 310,
-      baseY - amplitude * 0.92,
-      tileX + SCENE_WIDTH,
-      baseY - amplitude * 0.32,
-    )
-    ctx.lineTo(tileX + SCENE_WIDTH, SCENE_HEIGHT)
-    ctx.lineTo(tileX, SCENE_HEIGHT)
-    ctx.closePath()
-    ctx.fill()
-  }
-  ctx.restore()
+  ctx.fillRect(x, y, w, h)
 }
 
-function drawTree(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  groundY: number,
-  scale: number,
-): void {
-  ctx.save()
-  ctx.translate(x, groundY)
-  ctx.scale(scale, scale)
-  ctx.fillStyle = COLORS.treeTrunk
-  ctx.fillRect(-2.5, -17, 5, 18)
-  ctx.fillStyle = COLORS.treeLeaves
+function oval(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, rx: number, ry: number): void {
+  ctx.fillStyle = color
   ctx.beginPath()
-  ctx.arc(0, -26, 13, 0, FULL_CIRCLE_RADIANS)
-  ctx.arc(-8, -20, 9, 0, FULL_CIRCLE_RADIANS)
-  ctx.arc(8, -20, 9, 0, FULL_CIRCLE_RADIANS)
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
   ctx.fill()
-  ctx.fillStyle = COLORS.treeLeavesLight
+}
+
+function polygon(ctx: CanvasRenderingContext2D, color: string, points: readonly [number, number][]): void {
+  ctx.fillStyle = color
   ctx.beginPath()
-  ctx.arc(-3, -29, 6, 0, FULL_CIRCLE_RADIANS)
-  ctx.fill()
-  ctx.restore()
-}
-
-function drawTrees(ctx: CanvasRenderingContext2D, scroll: number): void {
-  for (const tree of TREE_POSITIONS) {
-    const x = wrapPosition(
-      tree.x - scroll * TREE_PARALLAX_SCALE + 50,
-      SCENE_WIDTH + 100,
-    ) - 50
-    drawTree(ctx, x, tree.y, tree.scale)
-  }
-}
-
-function drawGround(ctx: CanvasRenderingContext2D): void {
-  const grassGradient = ctx.createLinearGradient(0, GROUND_Y, 0, SCENE_HEIGHT)
-  grassGradient.addColorStop(0, COLORS.grassTop)
-  grassGradient.addColorStop(1, COLORS.grassBottom)
-  ctx.fillStyle = grassGradient
-  ctx.fillRect(0, GROUND_Y, SCENE_WIDTH, SCENE_HEIGHT - GROUND_Y)
-}
-
-function drawGroundDetails(ctx: CanvasRenderingContext2D, scroll: number): void {
-  for (const patch of GRASS_PATCHES) {
-    const x = wrapPosition(patch.x - scroll * GRASS_PARALLAX_SCALE, SCENE_WIDTH)
-    ctx.save()
-    ctx.globalAlpha = patch.opacity
-    ctx.strokeStyle = GRASS_PATCH_COLORS[patch.colorIndex]
-    ctx.lineWidth = 1
-    ctx.lineCap = "round"
-    ctx.beginPath()
-    for (const stroke of patch.strokes) {
-      const strokeX = x + stroke.offset
-      ctx.moveTo(strokeX, patch.y)
-      ctx.lineTo(strokeX + stroke.lean, patch.y - stroke.height)
-    }
-    ctx.stroke()
-    ctx.restore()
-  }
-}
-
-function drawPath(ctx: CanvasRenderingContext2D): void {
-  const pathGradient = ctx.createLinearGradient(0, HORIZON_Y, 0, SCENE_HEIGHT)
-  pathGradient.addColorStop(0, COLORS.pathTop)
-  pathGradient.addColorStop(1, COLORS.pathBottom)
-  ctx.fillStyle = pathGradient
-  ctx.beginPath()
-  ctx.moveTo(PATH_TOP_LEFT, HORIZON_Y)
-  ctx.lineTo(PATH_TOP_RIGHT, HORIZON_Y)
-  ctx.lineTo(PATH_BOTTOM_RIGHT, SCENE_HEIGHT)
-  ctx.lineTo(PATH_BOTTOM_LEFT, SCENE_HEIGHT)
+  for (const [x, y] of points) ctx.lineTo(x, y)
   ctx.closePath()
   ctx.fill()
-
-  ctx.strokeStyle = "rgba(132, 119, 88, 0.12)"
-  ctx.lineWidth = 4
-  ctx.beginPath()
-  ctx.moveTo(PATH_TOP_LEFT, HORIZON_Y)
-  ctx.lineTo(PATH_BOTTOM_LEFT, SCENE_HEIGHT)
-  ctx.moveTo(PATH_TOP_RIGHT, HORIZON_Y)
-  ctx.lineTo(PATH_BOTTOM_RIGHT, SCENE_HEIGHT)
-  ctx.stroke()
-  ctx.strokeStyle = COLORS.pathEdge
-  ctx.lineWidth = 1
-  ctx.stroke()
 }
 
-function drawField(ctx: CanvasRenderingContext2D, movementDistance: number): void {
-  drawSky(ctx)
-  drawHillLayer(ctx, 126, 28, movementDistance * FAR_HILL_PARALLAX_SCALE, COLORS.farHill)
-  drawHillLayer(ctx, 139, 20, movementDistance * NEAR_HILL_PARALLAX_SCALE, COLORS.nearHill)
-  drawTrees(ctx, movementDistance)
-  drawGround(ctx)
-  drawGroundDetails(ctx, movementDistance)
-  drawPath(ctx)
-}
-
-function drawShadow(
-  ctx: CanvasRenderingContext2D,
-  groundY: number,
-  collapseProgress: number,
-): void {
-  ctx.fillStyle = COLORS.shadow
-  ctx.beginPath()
-  ctx.ellipse(
-    SCENE_WIDTH / 2,
-    groundY + 3,
-    21 + collapseProgress * 45,
-    4 + collapseProgress * 4,
-    0,
-    0,
-    FULL_CIRCLE_RADIANS,
-  )
-  ctx.fill()
-}
-
-function drawShoe(ctx: CanvasRenderingContext2D, x: number, stride: number): void {
-  ctx.save()
-  ctx.translate(x, -1)
-  ctx.rotate(stride * 0.015)
-  ctx.fillStyle = COLORS.personShoes
-  ctx.beginPath()
-  ctx.ellipse(3, 0, 8, 3.8, 0, 0, FULL_CIRCLE_RADIANS)
-  ctx.fill()
-  ctx.restore()
-}
-
-function drawLeg(
-  ctx: CanvasRenderingContext2D,
-  side: -1 | 1,
-  stride: number,
-  kneeBend: number,
-): void {
-  const hipX = side * 6
-  const kneeX = hipX + stride * 0.55
-  const ankleX = hipX + stride
-  ctx.strokeStyle = COLORS.personPants
-  ctx.lineWidth = 10
+function stroke(ctx: CanvasRenderingContext2D, color: string, width: number, points: readonly [number, number][]): void {
+  ctx.strokeStyle = color
+  ctx.lineWidth = width
   ctx.lineCap = "round"
   ctx.lineJoin = "round"
   ctx.beginPath()
-  ctx.moveTo(hipX, PERSON_HIP_Y)
-  ctx.lineTo(kneeX, PERSON_KNEE_Y + kneeBend)
-  ctx.lineTo(ankleX, 0)
+  for (const [x, y] of points) ctx.lineTo(x, y)
   ctx.stroke()
-  drawShoe(ctx, ankleX, stride)
 }
 
-function drawArm(
-  ctx: CanvasRenderingContext2D,
-  side: -1 | 1,
-  swing: number,
-  stride: number,
-): void {
-  const shoulderX = side * 13
-  const elbowX = side * 15 + swing * 0.55
-  const wristX = side * 16 + swing
-  const wristY = PERSON_ARM_WRIST_Y
-  ctx.strokeStyle = COLORS.personSleeve
-  ctx.lineWidth = 8
-  ctx.lineCap = "round"
-  ctx.beginPath()
-  ctx.moveTo(shoulderX, PERSON_SHOULDER_Y + 4)
-  ctx.quadraticCurveTo(elbowX, PERSON_ARM_ELBOW_Y, wristX, wristY + 2)
-  ctx.stroke()
-  ctx.strokeStyle = COLORS.personSkin
-  ctx.lineWidth = 4
-  ctx.beginPath()
-  ctx.moveTo(wristX, wristY + 2)
-  ctx.lineTo(wristX + swing * 0.12, wristY)
-  ctx.stroke()
-  ctx.fillStyle = COLORS.personSkin
-  ctx.beginPath()
-  ctx.arc(wristX + swing * 0.12, wristY, 3, 0, FULL_CIRCLE_RADIANS)
-  ctx.fill()
+function sky(ctx: CanvasRenderingContext2D, top: string, bottom: string): void {
+  const gradient = ctx.createLinearGradient(0, 0, 0, 168)
+  gradient.addColorStop(0, top)
+  gradient.addColorStop(1, bottom)
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, WIDTH, HEIGHT)
+}
 
-  if (side === 1) {
-    ctx.save()
-    ctx.translate(wristX, wristY - 5)
-    ctx.rotate(stride * 0.025)
-    ctx.fillStyle = COLORS.band
-    ctx.fillRect(-5, -2.5, 10, 5)
-    ctx.fillStyle = COLORS.bandScreen
-    ctx.fillRect(-2.5, -1.5, 5, 3)
-    ctx.restore()
+function shore(ctx: CanvasRenderingContext2D, time: number): void {
+  sky(ctx, "#718caf", "#ffbd84")
+  const glow = ctx.createRadialGradient(189, 124, 12, 189, 124, 94)
+  glow.addColorStop(0, "#ffe3a8d9")
+  glow.addColorStop(1, "#ffc39300")
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 10, WIDTH, 210)
+  oval(ctx, "#ffe6ac", 189, 124, 22, 22)
+  box(ctx, "#63818e", 0, 151, WIDTH, 101)
+  for (let i = 0; i < 12; i++) {
+    const y = 154 + i * i * 0.72
+    const wobble = Math.sin(time + i) * 7
+    stroke(ctx, i % 2 ? "#b9a696" : "#e3b18a", 1 + i * 0.19,
+      [[179 - i * 3 + wobble, y], [195 + i * 4 + wobble, y]])
+    stroke(ctx, "#91a1a2", 0.8 + i * 0.12, [[0, y + 3], [140 - i * 2, y + 3]])
   }
+  polygon(ctx, "#ecc49b", [[0, 226], [105, 230], [230, 235], [348, 243], [560, 241], [560, 315], [0, 315]])
+  stroke(ctx, "#f3dcc0", 3, [[0, 226], [105, 230], [230, 235], [348, 243], [560, 241]])
+  oval(ctx, "#a58781", 461, 270, 29, 8)
+  oval(ctx, "#ac9282", 73, 267, 24, 6)
 }
 
-function drawPerson(
-  ctx: CanvasRenderingContext2D,
-  groundY: number,
-  collapseProgress: number,
-  tilt: number,
-  bob: number,
-  stride: number,
-  kneeBend: number,
-): void {
-  drawShadow(ctx, groundY, collapseProgress)
-  ctx.save()
-  ctx.translate(SCENE_WIDTH / 2, groundY)
-  ctx.rotate(tilt)
-  ctx.translate(0, -bob)
-
-  const gaitStrength = Math.abs(stride)
-  drawLeg(ctx, -1, stride, kneeBend * gaitStrength)
-  drawLeg(ctx, 1, -stride, kneeBend * gaitStrength)
-
-  ctx.fillStyle = COLORS.personShirt
-  ctx.beginPath()
-  ctx.moveTo(-14, PERSON_SHOULDER_Y)
-  ctx.quadraticCurveTo(-17, PERSON_SHOULDER_Y + 2, -16, PERSON_SHOULDER_Y + 9)
-  ctx.lineTo(-11, PERSON_HIP_Y)
-  ctx.quadraticCurveTo(0, PERSON_HIP_Y + 3, 11, PERSON_HIP_Y)
-  ctx.lineTo(16, PERSON_SHOULDER_Y + 9)
-  ctx.quadraticCurveTo(17, PERSON_SHOULDER_Y + 2, 14, PERSON_SHOULDER_Y)
-  ctx.closePath()
-  ctx.fill()
-
-  drawArm(ctx, -1, -stride * 2.5, stride)
-  drawArm(ctx, 1, stride * 2.5, stride)
-
-  ctx.fillStyle = COLORS.personSkin
-  ctx.fillRect(-3, PERSON_NECK_TOP, 6, PERSON_NECK_HEIGHT)
-  ctx.beginPath()
-  ctx.ellipse(
-    -PERSON_HEAD_RADIUS_X + 0.4,
-    PERSON_HEAD_CENTER_Y,
-    PERSON_EAR_RADIUS_X,
-    PERSON_EAR_RADIUS_Y,
-    0,
-    0,
-    FULL_CIRCLE_RADIANS,
-  )
-  ctx.ellipse(
-    PERSON_HEAD_RADIUS_X - 0.4,
-    PERSON_HEAD_CENTER_Y,
-    PERSON_EAR_RADIUS_X,
-    PERSON_EAR_RADIUS_Y,
-    0,
-    0,
-    FULL_CIRCLE_RADIANS,
-  )
-  ctx.fill()
-  ctx.fillStyle = COLORS.personHair
-  ctx.beginPath()
-  ctx.ellipse(
-    0,
-    PERSON_HEAD_CENTER_Y,
-    PERSON_HEAD_RADIUS_X,
-    PERSON_HEAD_RADIUS_Y,
-    0,
-    0,
-    FULL_CIRCLE_RADIANS,
-  )
-  ctx.fill()
-  ctx.strokeStyle = "#796553"
-  ctx.lineWidth = 1
-  ctx.beginPath()
-  ctx.moveTo(-4, PERSON_HEAD_CENTER_Y - 5)
-  ctx.quadraticCurveTo(-2, PERSON_HEAD_CENTER_Y - 7, 1, PERSON_HEAD_CENTER_Y - 6)
-  ctx.stroke()
-  ctx.restore()
+function tree(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, i: number): void {
+  box(ctx, "#806350", x - 6 * scale, y - 68 * scale, 12 * scale, 70 * scale)
+  const color = i % 2 ? "#4f8063" : "#61916a"
+  oval(ctx, color, x - 20 * scale, y - 65 * scale, 31 * scale, 26 * scale)
+  oval(ctx, color, x + 22 * scale, y - 76 * scale, 30 * scale, 28 * scale)
+  oval(ctx, i % 2 ? "#61916a" : "#78a16b", x, y - 95 * scale, 36 * scale, 29 * scale)
 }
 
-function drawFirstPersonArm(
-  ctx: CanvasRenderingContext2D,
-  gaitSwing: number,
-  heartRate: number | undefined,
-): void {
-  ctx.save()
-  ctx.translate(0, gaitSwing * FIRST_PERSON_ARM_BOB)
-  ctx.translate(FIRST_PERSON_WRIST_X, FIRST_PERSON_WRIST_Y)
-  ctx.rotate(FIRST_PERSON_ARM_ROTATION + gaitSwing * FIRST_PERSON_ARM_SWAY)
-
-  ctx.fillStyle = COLORS.personSkin
-  ctx.beginPath()
-  ctx.moveTo(-72, -12)
-  ctx.quadraticCurveTo(-38, -16, -7, -12)
-  ctx.lineTo(11, -10)
-  ctx.lineTo(11, 10)
-  ctx.quadraticCurveTo(-33, 15, -72, 12)
-  ctx.closePath()
-  ctx.fill()
-
-  ctx.fillStyle = COLORS.firstPersonSleeve
-  ctx.beginPath()
-  ctx.moveTo(-FIRST_PERSON_WRIST_X - 30, -24)
-  ctx.lineTo(-67, -16)
-  ctx.lineTo(-57, -13)
-  ctx.lineTo(-57, 14)
-  ctx.lineTo(-68, 18)
-  ctx.lineTo(-FIRST_PERSON_WRIST_X - 26, 48)
-  ctx.closePath()
-  ctx.fill()
-  ctx.strokeStyle = "#91A09A"
-  ctx.lineWidth = 2
-  ctx.beginPath()
-  ctx.moveTo(-62, -13)
-  ctx.lineTo(-62, 15)
-  ctx.stroke()
-
-  ctx.fillStyle = COLORS.personSkin
-  ctx.beginPath()
-  ctx.moveTo(-60, -11)
-  ctx.quadraticCurveTo(-35, -13, -8, -10)
-  ctx.lineTo(11, -9)
-  ctx.quadraticCurveTo(17, -7, 17, -2)
-  ctx.lineTo(17, 5)
-  ctx.quadraticCurveTo(14, 11, 7, 11)
-  ctx.lineTo(-14, 9)
-  ctx.quadraticCurveTo(-38, 13, -60, 10)
-  ctx.closePath()
-  ctx.fill()
-
-  ctx.beginPath()
-  ctx.moveTo(8, -11)
-  ctx.lineTo(36, -11)
-  ctx.quadraticCurveTo(43, -11, 44, -7)
-  ctx.lineTo(47, -6)
-  ctx.quadraticCurveTo(52, -5, 51, -1)
-  ctx.lineTo(54, 1)
-  ctx.quadraticCurveTo(56, 5, 52, 8)
-  ctx.quadraticCurveTo(49, 11, 42, 10)
-  ctx.lineTo(18, 9)
-  ctx.quadraticCurveTo(11, 8, 8, 4)
-  ctx.closePath()
-  ctx.fill()
-
-  ctx.fillStyle = COLORS.personSkin
-  ctx.beginPath()
-  ctx.moveTo(13, 4)
-  ctx.quadraticCurveTo(18, 6, 25, 8)
-  ctx.quadraticCurveTo(31, 10, 31, 14)
-  ctx.quadraticCurveTo(30, 18, 25, 17)
-  ctx.lineTo(14, 12)
-  ctx.quadraticCurveTo(10, 9, 13, 4)
-  ctx.fill()
-
-  ctx.strokeStyle = "rgba(120, 78, 60, 0.24)"
-  ctx.lineWidth = 0.8
-  ctx.beginPath()
-  ctx.moveTo(40, -8)
-  ctx.quadraticCurveTo(42, -3, 41, 2)
-  ctx.moveTo(46, -5)
-  ctx.quadraticCurveTo(48, 0, 47, 4)
-  ctx.moveTo(51, 0)
-  ctx.quadraticCurveTo(52, 3, 50, 6)
-  ctx.stroke()
-
-  ctx.save()
-  ctx.translate(FIRST_PERSON_WATCH_OFFSET_X, 0)
-  ctx.fillStyle = COLORS.band
-  ctx.beginPath()
-  ctx.roundRect(
-    -FIRST_PERSON_WATCH_WIDTH / 2,
-    -FIRST_PERSON_WATCH_HEIGHT / 2,
-    FIRST_PERSON_WATCH_WIDTH,
-    FIRST_PERSON_WATCH_HEIGHT,
-    8,
-  )
-  ctx.fill()
-  ctx.fillStyle = COLORS.bandScreen
-  ctx.beginPath()
-  ctx.roundRect(
-    -FIRST_PERSON_SCREEN_WIDTH / 2,
-    -FIRST_PERSON_SCREEN_HEIGHT / 2,
-    FIRST_PERSON_SCREEN_WIDTH,
-    FIRST_PERSON_SCREEN_HEIGHT,
-    5,
-  )
-  ctx.fill()
-
-  ctx.strokeStyle = COLORS.screenHeart
-  ctx.fillStyle = COLORS.screenHeart
-  ctx.lineWidth = 1.3
-  ctx.beginPath()
-  ctx.moveTo(FIRST_PERSON_SCREEN_HEART_X, FIRST_PERSON_SCREEN_HEART_Y)
-  ctx.bezierCurveTo(-18, -4, -13, -5, FIRST_PERSON_SCREEN_HEART_X + 1, -1.5)
-  ctx.bezierCurveTo(-11, -5, -8, -4, FIRST_PERSON_SCREEN_HEART_X + 4, 0)
-  ctx.lineTo(FIRST_PERSON_SCREEN_HEART_X + 1, 4)
-  ctx.closePath()
-  ctx.fill()
-  ctx.stroke()
-  ctx.fillStyle = COLORS.screenText
-  ctx.font = FIRST_PERSON_SCREEN_FONT
-  ctx.textAlign = "center"
-  ctx.textBaseline = "middle"
-  ctx.fillText(heartRate === undefined ? "--" : String(heartRate), FIRST_PERSON_SCREEN_TEXT_X, 0)
-  ctx.restore()
-  ctx.restore()
-}
-
-function drawVignette(
-  ctx: CanvasRenderingContext2D,
-  strength: number,
-): void {
-  if (strength <= MIN_PROGRESS) return
-  const vignette = ctx.createRadialGradient(
-    SCENE_WIDTH / 2,
-    SCENE_HEIGHT / 2,
-    VIGNETTE_INNER_RADIUS,
-    SCENE_WIDTH / 2,
-    SCENE_HEIGHT / 2,
-    VIGNETTE_OUTER_RADIUS,
-  )
-  vignette.addColorStop(0, COLORS.vignetteClear)
-  vignette.addColorStop(1, `rgba(${VIGNETTE_RGB}, ${strength})`)
-  ctx.fillStyle = vignette
-  ctx.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT)
-}
-
-function drawScene(
-  ctx: CanvasRenderingContext2D,
-  camera: Camera,
-  scenario: Scenario,
-  scenarioStartedAt: number,
-  heartRate: number | undefined,
-  now: number,
-): void {
-  const elapsedSeconds = Math.max(0, (now - scenarioStartedAt) / 1000)
-  const isFaint = scenario === "faint"
-  const collapseProgress = isFaint
-    ? Math.min(
-        MAX_PROGRESS,
-        Math.max(
-          MIN_PROGRESS,
-          (elapsedSeconds - FAINT_COLLAPSE_AT) / COLLAPSE_DURATION_SECONDS,
-        ),
-      )
-    : MIN_PROGRESS
-  const sway =
-    isFaint && collapseProgress === MIN_PROGRESS
-      ? Math.sin(elapsedSeconds * SWAY_SPEED) *
-        SWAY_AMPLITUDE *
-        Math.min(MAX_PROGRESS, elapsedSeconds / SWAY_RAMP_SECONDS)
-      : MIN_PROGRESS
-  const movementSpeed =
-    scenario === "run" ? RUNNING_SPEED : scenario === "walk" ? WALKING_SPEED : MIN_PROGRESS
-  const gaitSwing = Math.sin(elapsedSeconds * movementSpeed)
-  const movementDistance = elapsedSeconds * movementSpeed
-
-  ctx.clearRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT)
-  if (camera === "first") {
-    const preFaintProgress = isFaint
-      ? Math.min(MAX_PROGRESS, elapsedSeconds / FAINT_COLLAPSE_AT)
-      : MIN_PROGRESS
-    const collapseFade = isFaint
-      ? Math.min(
-          MAX_PROGRESS,
-          Math.max(
-            MIN_PROGRESS,
-            (elapsedSeconds - FAINT_COLLAPSE_AT - COLLAPSE_DURATION_SECONDS) /
-              POST_COLLAPSE_FADE_SECONDS,
-          ),
-        )
-      : MIN_PROGRESS
-    const cameraTilt = isFaint
-      ? collapseProgress * FIRST_PERSON_COLLAPSE_TILT + sway
-      : gaitSwing * FIRST_PERSON_TILT_SCALE * (movementSpeed / WALKING_SPEED)
-    const cameraBob = movementSpeed
-      ? gaitSwing * (scenario === "run" ? RUNNING_BOB : WALKING_BOB)
-      : MIN_PROGRESS
-
-    ctx.save()
-    ctx.filter = isFaint && collapseProgress === MIN_PROGRESS
-      ? `blur(${1 + preFaintProgress}px)`
-      : "none"
-    ctx.translate(SCENE_WIDTH / 2, SCENE_HEIGHT / 2)
-    ctx.rotate(cameraTilt)
-    ctx.translate(
-      -SCENE_WIDTH / 2,
-      -SCENE_HEIGHT / 2 + cameraBob - collapseProgress * FIRST_PERSON_DROP,
-    )
-    drawField(ctx, movementDistance)
-    drawFirstPersonArm(ctx, movementSpeed ? gaitSwing : MIN_PROGRESS, heartRate)
-    ctx.restore()
-
-    drawVignette(
-      ctx,
-      isFaint
-        ? collapseProgress > MIN_PROGRESS
-          ? FIRST_PERSON_VIGNETTE_STRENGTH
-          : preFaintProgress * PRE_FAINT_VIGNETTE_STRENGTH
-        : MIN_PROGRESS,
-    )
-    if (collapseFade > MIN_PROGRESS) {
-      ctx.fillStyle = `rgba(${DIM_OVERLAY_RGB}, ${collapseFade * 0.62})`
-      ctx.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT)
+function trail(ctx: CanvasRenderingContext2D, running: boolean, scroll: number): void {
+  sky(ctx, "#8ebbd6", "#e5ecd0")
+  box(ctx, running ? "#82a471" : "#9cb678", 0, 135, WIDTH, 180)
+  for (let i = 0; i < 7; i++) {
+    const depth = ((i * 31 + scroll * 13) % 190) / 190
+    const y = 133 + depth * depth * 157
+    const spread = 42 + depth * 180
+    const x = 280 - spread
+    if (running) {
+      stroke(ctx, "#708793", 1 + depth * 3, [[x - 20, y], [x - 20, y - 60 * depth], [x + 1, y - 61 * depth]])
+    } else {
+      tree(ctx, x, y, 0.35 + depth * 1.42, i)
+      tree(ctx, 560 - x, y + 8, 0.3 + depth * 1.2, i + 1)
     }
-    return
   }
+  polygon(ctx, running ? "#b95f4d" : "#d5be98", [[264, 137], [302, 137], [522, 315], [39, 315]])
+  if (running) {
+    for (let i = 0; i <= 6; i++) {
+      stroke(ctx, "#f6eadc", 1.5, [[264 + i * 6.33, 137], [39 + i * 80.5, 315]])
+    }
+    box(ctx, "#8499a4", 437, 162, 96, 14)
+    box(ctx, "#637e89", 452, 145, 88, 14)
+  } else {
+    stroke(ctx, "#aab182", 2, [[264, 137], [39, 315]])
+    stroke(ctx, "#aab182", 2, [[302, 137], [522, 315]])
+    box(ctx, "#735b4b", 445, 208, 6, 29)
+    box(ctx, "#735b4b", 484, 208, 6, 29)
+    box(ctx, "#ad7b58", 437, 192, 64, 19)
+    box(ctx, "#c68f60", 432, 211, 73, 8)
+  }
+}
 
-  drawField(ctx, movementDistance)
-  const preFaint = isFaint && collapseProgress === MIN_PROGRESS
-  const gentleSway = preFaint
-    ? Math.sin(elapsedSeconds * PRE_FAINT_SWAY_SPEED) * PRE_FAINT_SWAY_DISTANCE
-    : MIN_PROGRESS
-  const stride = gaitSwing * (scenario === "run" ? RUNNING_STRIDE : WALKING_STRIDE)
-  const bob = movementSpeed
-    ? Math.abs(gaitSwing) * (scenario === "run" ? RUNNING_BOB : WALKING_BOB)
-    : MIN_PROGRESS
-  const groundY = THIRD_PERSON_FEET_Y + collapseProgress * COLLAPSE_GROUND_DROP
-  const lean = scenario === "run" ? -RUNNING_LEAN : MIN_PROGRESS
-  const kneeBend = preFaint ? 3 + Math.abs(sway) * 8 : MIN_PROGRESS
+function room(ctx: CanvasRenderingContext2D): void {
+  box(ctx, "#e4d4c1", 0, 0, WIDTH, HEIGHT)
+  polygon(ctx, "#c1a384", [[0, 187], [560, 184], [560, 315], [0, 315]])
+  box(ctx, "#fff5de", 45, 26, 124, 108)
+  box(ctx, "#a6c9cc", 50, 31, 114, 98)
+  box(ctx, "#faf0db", 103, 30, 4, 100)
+  box(ctx, "#faf0db", 49, 78, 117, 4)
+  polygon(ctx, "#ae9386", [[139, 228], [435, 222], [505, 291], [56, 297]])
+  box(ctx, "#607d77", 105, 154, 186, 77)
+  box(ctx, "#56706c", 93, 182, 19, 53)
+  box(ctx, "#56706c", 282, 181, 20, 54)
+  box(ctx, "#7d9b90", 111, 206, 168, 17)
+  box(ctx, "#c69d6c", 118, 177, 40, 27)
+  box(ctx, "#bb9a7c", 360, 46, 87, 66)
+  box(ctx, "#e8c59b", 365, 50, 77, 58)
+  oval(ctx, "#82a9a1", 413, 83, 19, 19)
+  box(ctx, "#b47858", 478, 202, 30, 26)
+  oval(ctx, "#527a62", 488, 186, 12, 28)
+  oval(ctx, "#789266", 503, 187, 10, 18)
+}
+
+function stairs(ctx: CanvasRenderingContext2D, first: boolean, turn: boolean): void {
+  sky(ctx, "#a4c5d7", "#e2e5d9")
+  if (first) {
+    polygon(ctx, "#d7dfd8", [[0, 0], [190, 65], [200, 194], [0, 310]])
+    polygon(ctx, "#bbc9c4", [[560, 0], [389, 65], [369, 195], [560, 311]])
+    for (let i = 0; i < 9; i++) {
+      const y = 129 + i * i * 2.35
+      const w = 89 + i * 26
+      polygon(ctx, i % 2 ? "#c4bfb2" : "#d7d0c2", [[280 - w, y], [280 + w, y], [306 + w, y + 31], [254 - w, y + 31]])
+      stroke(ctx, "#787e78", 2 + i * 0.13, [[280 - w, y], [280 + w, y]])
+    }
+    stroke(ctx, "#587880", 6, [[0, 206], [193, 116], [367, 116], [560, 206]])
+    if (turn) box(ctx, "#879f99", 237, 63, 93, 65)
+  } else {
+    box(ctx, "#cfdad3", 0, 148, WIDTH, 167)
+    for (let i = 0; i < 10; i++) {
+      box(ctx, i % 2 ? "#c3beb0" : "#d6d0c1", 25 + i * 52, 266 - i * 15, 53, 55 + i * 16)
+      stroke(ctx, "#827f76", 3, [[25 + i * 52, 266 - i * 15], [76 + i * 52, 266 - i * 15]])
+    }
+    stroke(ctx, "#526e75", 6, [[23, 193], [549, 44]])
+    for (let i = 0; i < 6; i++) stroke(ctx, "#687f84", 4, [[26 + i * 102, 193 - i * 29], [26 + i * 102, 263 - i * 29]])
+  }
+}
+
+function person(ctx: CanvasRenderingContext2D, x: number, y: number, frame: ReplayFrame): void {
+  const m = frame.motion
+  const look = m.setting === "stairs" && m.yaw > Math.PI / 2 ? -1 : 1
+  const outfit = SCENES[m.setting]
+  const swing = Math.sin(m.stride) * m.gait * (m.setting === "track" ? 19 : 12)
+  const skin = "#ad7358"
+  const hip = 53 - 29 * m.sit - 44 * m.down
+  oval(ctx, "#34444935", x, y, 24 + 34 * m.down, 5)
   ctx.save()
-  ctx.translate(gentleSway, 0)
-  drawPerson(
-    ctx,
-    groundY,
-    collapseProgress,
-    collapseProgress * COLLAPSE_FALL_ANGLE + sway + lean,
-    bob,
-    stride,
-    kneeBend,
-  )
+  ctx.translate(x, y - hip)
+  ctx.scale(look, 1)
+  ctx.rotate(1.42 * m.down + frame.warning * (1 - m.sit) * (1 - m.down) * Math.sin(frame.elapsed * 4.6) * 0.10)
+  for (const side of [-1, 1]) {
+    const kneeX = 19 * m.sit + swing * side
+    const footY = (hip + 7 * m.sit) * (1 - m.down) + 47 * m.down - Math.max(0, swing * side) * 0.53
+    const footX = kneeX + swing * side * 0.68 + 3
+    stroke(ctx, outfit.pants, 11, [[-2 * side, 0], [kneeX, 24 - 15 * m.sit]])
+    stroke(ctx, outfit.short ? skin : outfit.pants, 9, [[kneeX, 24 - 15 * m.sit], [footX, footY]])
+    stroke(ctx, outfit.shoes, 7, [[footX - 3, footY], [footX + 8, footY]])
+  }
+  ctx.rotate(0.48 * m.phone + 0.12 * m.gait)
+  stroke(ctx, outfit.top, 21, [[0, -5], [0, -32]])
+  const wristX = 5 + 15 * m.phone + 14 * m.checkBand + 15 * m.support - swing * 0.55
+  const wristY = -7 - 12 * m.phone - 17 * m.checkBand - 9 * m.support
+  stroke(ctx, outfit.top, 10, [[0, -28], [-5, -18]])
+  stroke(ctx, skin, 6, [[-5, -18], [wristX, wristY]])
+  box(ctx, "#243943", wristX - 2, wristY - 3, 5, 6)
+  if (m.phone > 0.35) box(ctx, "#416373", wristX + 1, wristY - 11, 5, 12)
+  oval(ctx, skin, 1, -45, 10, 12)
+  oval(ctx, "#342b30", -1, -51, 10, 7)
+  oval(ctx, "#f3e4d6", 6, -45, 2, 1.2)
+  if (m.setting === "track" || m.setting === "beach") {
+    box(ctx, outfit.trim, -10, -51, m.setting === "beach" ? 25 : 21, 4)
+  }
   ctx.restore()
 }
 
-function scenarioLabel(scenario: Scenario, elapsedSeconds: number): string {
-  if (scenario !== "faint") return SCENARIO_LABELS[scenario]
-  return elapsedSeconds < FAINT_COLLAPSE_AT ? "Pre-faint" : "Collapse"
+function draw(ctx: CanvasRenderingContext2D, camera: Camera, frame: ReplayFrame): void {
+  const m = frame.motion
+  const first = camera === "first"
+  ctx.clearRect(0, 0, WIDTH, HEIGHT)
+  ctx.save()
+  if (first && m.down > 0) {
+    ctx.translate(WIDTH / 2, HEIGHT / 2)
+    ctx.rotate(m.down * 0.4)
+    ctx.scale(1 + m.down * 0.36, 1 + m.down * 0.36)
+    ctx.translate(-WIDTH / 2, -HEIGHT / 2)
+  }
+  if (m.setting === "beach") shore(ctx, frame.elapsed)
+  if (m.setting === "park" || m.setting === "track") trail(ctx, m.setting === "track", m.stroll)
+  if (m.setting === "stand-up") room(ctx)
+  if (m.setting === "stairs") stairs(ctx, first, m.yaw > Math.PI / 2)
+  ctx.restore()
+  if (!first) {
+    const x = m.setting === "stairs" ? 61 - 109 * m.z : m.setting === "stand-up" ? 260 - 86 * m.z : 280
+    const y = m.setting === "stairs" ? 263 - 71 * m.y : m.setting === "stand-up" ? 259 - 27 * m.sit : 258
+    person(ctx, x, y, frame)
+  }
 }
 
-/** Renders a crisp animated camera view of the wearer and surrounding scene. */
-export function SceneCanvas({
-  camera,
-  scenario,
-  scenarioStartedAt,
-}: SceneCanvasProps): JSX.Element {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const heartRate = useSimulatorStore((state) => state.readings.at(-1)?.hr)
-  const propsRef = useRef({ camera, scenario, scenarioStartedAt, heartRate })
-  useLayoutEffect(() => {
-    propsRef.current = { camera, scenario, scenarioStartedAt, heartRate }
-  }, [camera, scenario, scenarioStartedAt, heartRate])
-
+export function SceneCanvas({ camera }: { readonly camera: Camera }): JSX.Element {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const setting = useSimulatorStore((state) => state.frame.motion.setting)
+  const label = useSimulatorStore((state) => state.frame.motion.label)
   useEffect(() => {
-    const canvas = canvasRef.current
+    const canvas = ref.current
     const ctx = canvas?.getContext("2d")
     if (!canvas || !ctx) return
-
-    let frameId = 0
-    let cssWidth = 0
-    let cssHeight = 0
-    let lastDrawAt = 0
-    let needsRedraw = true
-
-    const scheduleFrame = (): void => {
-      if (frameId === 0 && document.visibilityState !== "hidden") {
-        frameId = requestAnimationFrame(drawFrame)
+    let animation = 0
+    let last = -Infinity
+    const paint = (timestamp: number) => {
+      if (timestamp - last >= 30) {
+        const width = canvas.clientWidth * Math.min(window.devicePixelRatio, 2)
+        const height = canvas.clientHeight * Math.min(window.devicePixelRatio, 2)
+        if (width > 0 && height > 0) {
+          if (canvas.width !== Math.round(width)) canvas.width = Math.round(width)
+          if (canvas.height !== Math.round(height)) canvas.height = Math.round(height)
+          ctx.setTransform(canvas.width / WIDTH, 0, 0, canvas.height / HEIGHT, 0, 0)
+          draw(ctx, camera, readReplay(timestamp))
+        }
+        last = timestamp
       }
+      animation = requestAnimationFrame(paint)
     }
-
-    const resizeCanvas = (): void => {
-      const bounds = canvas.getBoundingClientRect()
-      if (bounds.width <= 0 || bounds.height <= 0) return
-      cssWidth = bounds.width
-      cssHeight = bounds.height
-      const dpr = window.devicePixelRatio || 1
-      const pixelWidth = Math.round(cssWidth * dpr)
-      const pixelHeight = Math.round(cssHeight * dpr)
-      if (canvas.width !== pixelWidth) canvas.width = pixelWidth
-      if (canvas.height !== pixelHeight) canvas.height = pixelHeight
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.scale(dpr, dpr)
-      ctx.scale(cssWidth / SCENE_WIDTH, cssHeight / SCENE_HEIGHT)
-      needsRedraw = true
-      scheduleFrame()
-    }
-
-    const drawFrame = (timestamp: number): void => {
-      frameId = 0
-      if (document.visibilityState === "hidden") return
-      if (needsRedraw || timestamp - lastDrawAt >= FRAME_INTERVAL_MS) {
-        const currentProps = propsRef.current
-        drawScene(
-          ctx,
-          currentProps.camera,
-          currentProps.scenario,
-          currentProps.scenarioStartedAt,
-          currentProps.heartRate,
-          Date.now(),
-        )
-        lastDrawAt = timestamp
-        needsRedraw = false
-      }
-      scheduleFrame()
-    }
-
-    const handleVisibilityChange = (): void => {
-      if (document.visibilityState === "hidden") {
-        if (frameId !== 0) cancelAnimationFrame(frameId)
-        frameId = 0
-        return
-      }
-      lastDrawAt = 0
-      needsRedraw = true
-      scheduleFrame()
-    }
-
-    const resizeObserver = new ResizeObserver(resizeCanvas)
-    resizeObserver.observe(canvas)
-    document.addEventListener("visibilitychange", handleVisibilityChange)
-    resizeCanvas()
-    scheduleFrame()
-
-    return () => {
-      resizeObserver.disconnect()
-      document.removeEventListener("visibilitychange", handleVisibilityChange)
-      if (frameId !== 0) cancelAnimationFrame(frameId)
-    }
-  }, [])
-
-  const elapsedSeconds = Math.max(0, (Date.now() - scenarioStartedAt) / 1000)
+    animation = requestAnimationFrame(paint)
+    return () => cancelAnimationFrame(animation)
+  }, [camera])
   return (
-    <canvas
-      ref={canvasRef}
-      width={SCENE_WIDTH}
-      height={SCENE_HEIGHT}
-      className="block h-full w-full object-cover"
-      role="img"
-      aria-label={`Simulated wearer, ${scenarioLabel(scenario, elapsedSeconds).toLowerCase()}, ${camera}-person view`}
-    />
+    <canvas ref={ref} className="absolute inset-0 h-full w-full" role="img"
+      aria-label={`${SCENES[setting].name}, ${label}, ${camera}-person view`} />
   )
 }

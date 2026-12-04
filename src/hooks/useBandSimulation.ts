@@ -1,36 +1,25 @@
-import { useEffect, useRef } from "react"
-import { BandSimulator } from "@/sim/bandSimulator"
-import { predict } from "@/model/predict"
-import { useSimulatorStore } from "@/store/useSimulatorStore"
+import { useEffect } from "react"
+import { GRAPH_SAMPLE_SECONDS, readReplay, useSimulatorStore } from "@/store/useSimulatorStore"
 
-/** Produces one reading per second to keep the local simulator state current. */
+/** Publishes graph samples and state changes from the same clock used by the scenes. */
 export function useBandSimulation(): void {
-  const deviceId = useSimulatorStore((state) => state.deviceId)
-  const simulatorRef = useRef<BandSimulator | null>(null)
-
   useEffect(() => {
-    simulatorRef.current = new BandSimulator(deviceId)
-
-    const tick = () => {
-      try {
-        const { scenario, scenarioStartedAt, readings, addReading } = useSimulatorStore.getState()
-        const secondsInScenario = Math.floor((Date.now() - scenarioStartedAt) / 1000)
-        const simulator = simulatorRef.current
-        if (!simulator) {
-          throw new Error("Band simulator is not initialized.")
-        }
-        const reading = simulator.next(scenario, secondsInScenario)
-        const prediction = predict([...readings, reading])
-        addReading(reading, prediction)
-      } catch (err) {
-        console.error("Simulation step failed; skipping this second", err)
+    let request = 0
+    const tick = (now: number) => {
+      const { frame, publishFrame } = useSimulatorStore.getState()
+      const latest = readReplay(now)
+      if (
+        latest.elapsed - frame.elapsed >= GRAPH_SAMPLE_SECONDS ||
+        latest.stage !== frame.stage ||
+        latest.motion.label !== frame.motion.label ||
+        latest.eventActive !== frame.eventActive ||
+        latest.collapseStartedAt !== frame.collapseStartedAt
+      ) {
+        publishFrame(latest)
       }
+      request = requestAnimationFrame(tick)
     }
-
-    tick()
-    const intervalId = setInterval(tick, 1000)
-    return () => {
-      clearInterval(intervalId)
-    }
-  }, [deviceId])
+    request = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(request)
+  }, [])
 }

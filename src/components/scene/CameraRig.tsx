@@ -1,112 +1,52 @@
-import { useMemo } from "react"
+import { useMemo, useRef } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
 import { Vector3 } from "three"
-import type { Camera, Scenario } from "@/lib/types"
-import { FAINT_COLLAPSE_AT } from "@/sim/bandSimulator"
+import type { Camera } from "@/lib/types"
+import type { SceneSetting } from "@/sim/sceneMotion"
+import { readReplay } from "@/store/useSimulatorStore"
+import { wearerX } from "./Character"
 
-type CameraRigProps = {
-  readonly camera: Camera
-  readonly scenario: Scenario
-  readonly scenarioStartedAt: number
-}
+const FOLLOW_VIEW = {
+  beach: [3.1, 1.85, 3.45],
+  park: [1.95, 1.88, 3.25],
+  track: [2.45, 1.83, 3.1],
+  "stand-up": [2.45, 1.82, -3.35],
+  stairs: [1.5, 1.7, 2.85],
+} as const
 
-const FOLLOW_LAG = 3.8
-const MAX_FRAME_DELTA_SECONDS = 0.05
-const THIRD_PERSON_POSITION = new Vector3(0, 1.8, 3)
-const THIRD_PERSON_LOOK_TARGET = new Vector3(0, 1.25, 0)
-const FIRST_PERSON_EYE_HEIGHT = 1.6
-const COLLAPSE_EYE_HEIGHT = 0.3
-const COLLAPSE_DURATION_SECONDS = 0.9
-const COLLAPSE_YAW = 1.25
-const COLLAPSE_PITCH = 1.05
-const WALK_BOB_AMPLITUDE = 0.025
-const WALK_BOB_SPEED = 1.8
-const RUN_BOB_AMPLITUDE = 0.06
-const RUN_BOB_SPEED = 3.4
-const PRE_FAINT_SWAY_SPEED = 0.7
-const PRE_FAINT_SWAY_AMPLITUDE = 0.055
-const PRE_FAINT_ROLL_AMPLITUDE = 0.025
+export function CameraRig({ camera }: { readonly camera: Camera }): null {
+  const active = useThree((state) => state.camera)
+  const target = useMemo(() => new Vector3(), [])
+  const position = useMemo(() => new Vector3(), [])
+  const previousSetting = useRef<SceneSetting | null>(null)
 
-/** Positions the follow camera or first-person view for the current scenario. */
-export function CameraRig({
-  camera: cameraMode,
-  scenario,
-  scenarioStartedAt,
-}: CameraRigProps): null {
-  const activeCamera = useThree((state) => state.camera)
-  const firstPersonTarget = useMemo(() => new Vector3(), [])
-  const followFactor = useMemo(() => new Vector3(), [])
-
-  useFrame((state, rawDelta) => {
-    const delta = Math.min(rawDelta, MAX_FRAME_DELTA_SECONDS)
-    if (cameraMode === "third") {
-      activeCamera.position.lerp(
-        THIRD_PERSON_POSITION,
-        1 - Math.exp(-FOLLOW_LAG * delta),
-      )
-      activeCamera.lookAt(THIRD_PERSON_LOOK_TARGET)
+  useFrame((_, rawDelta) => {
+    const frame = readReplay()
+    const m = frame.motion
+    const x = wearerX(m.setting)
+    const seat = 0.46 * m.sit
+    const sway = Math.sin(frame.elapsed * 4.6) * frame.warning * (1 - m.sit) * (1 - m.down)
+    if (camera === "third") {
+      const [side, height, distance] = FOLLOW_VIEW[m.setting]
+      position.set(x + side, m.y + height - 0.22 * m.down, m.z + distance)
+      target.set(x + (m.setting === "beach" ? -0.4 : 0), m.y + 0.91 - seat * 0.38 - m.down * 0.52, m.z - 0.22)
+      if (previousSetting.current !== m.setting) active.position.copy(position)
+      else active.position.lerp(position, 1 - Math.exp(-8 * Math.min(rawDelta, 0.1)))
+      active.lookAt(target)
+      previousSetting.current = m.setting
       return
     }
 
-    const elapsedSeconds = Math.max(0, (Date.now() - scenarioStartedAt) / 1000)
-    const isFaint = scenario === "faint"
-    const preFaintProgress = isFaint
-      ? Math.min(1, elapsedSeconds / FAINT_COLLAPSE_AT)
-      : 0
-    const rawCollapseProgress = isFaint
-      ? Math.min(
-          1,
-          Math.max(0, (elapsedSeconds - FAINT_COLLAPSE_AT) / COLLAPSE_DURATION_SECONDS),
-        )
-      : 0
-    const collapseProgress =
-      rawCollapseProgress * rawCollapseProgress * (3 - 2 * rawCollapseProgress)
-    const bobAmplitude =
-      scenario === "walk"
-        ? WALK_BOB_AMPLITUDE
-        : scenario === "run"
-          ? RUN_BOB_AMPLITUDE
-          : 0
-    const bobSpeed =
-      scenario === "walk"
-        ? WALK_BOB_SPEED
-        : scenario === "run"
-          ? RUN_BOB_SPEED
-          : 0
-    const bob = Math.sin(state.clock.elapsedTime * bobSpeed * Math.PI * 2) * bobAmplitude
-    const sway =
-      isFaint && rawCollapseProgress === 0
-        ? Math.sin(elapsedSeconds * PRE_FAINT_SWAY_SPEED) *
-          PRE_FAINT_SWAY_AMPLITUDE *
-          preFaintProgress
-        : 0
-    const roll =
-      isFaint && rawCollapseProgress === 0
-        ? Math.sin(elapsedSeconds * PRE_FAINT_SWAY_SPEED * 0.8) *
-          PRE_FAINT_ROLL_AMPLITUDE *
-          preFaintProgress
-        : 0
-    const eyeHeight =
-      FIRST_PERSON_EYE_HEIGHT +
-      bob +
-      (COLLAPSE_EYE_HEIGHT - FIRST_PERSON_EYE_HEIGHT) * collapseProgress
-
-    activeCamera.position.set(0, eyeHeight, 0.04)
-    activeCamera.rotation.order = "YXZ"
-    if (rawCollapseProgress > 0) {
-      activeCamera.rotation.set(
-        COLLAPSE_PITCH * collapseProgress,
-        COLLAPSE_YAW * collapseProgress,
-        roll + collapseProgress * 0.12,
-        "YXZ",
-      )
-      return
-    }
-
-    activeCamera.rotation.set(roll, sway, roll, "YXZ")
-    followFactor.set(0, eyeHeight + 0.02, -10)
-    firstPersonTarget.copy(followFactor)
-    if (!isFaint) activeCamera.lookAt(firstPersonTarget)
+    const bob = m.gait * Math.abs(Math.sin(m.stride)) * (m.setting === "track" ? 0.07 : 0.04)
+    const eyeY = (1.57 - seat + bob) * (1 - m.down) + 0.31 * m.down
+    const seatZ = m.setting === "stairs" ? -0.31 * m.sit : 0
+    active.position.set(x + 0.09 * m.down, m.y + eyeY, m.z + seatZ)
+    active.rotation.set(
+      -0.65 * m.phone - 0.32 * m.checkBand - (m.setting === "stairs" ? 0.33 : 0.09) * m.sit + m.down * 0.34,
+      m.yaw * (m.setting === "beach" ? -0.35 : 1) + sway * 0.065,
+      sway * 0.085 + m.down * 0.74,
+      "YXZ",
+    )
   })
 
   return null

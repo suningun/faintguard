@@ -7,6 +7,7 @@ import {
   type JSX,
   type PointerEvent as ReactPointerEvent,
 } from "react"
+import { useReplayHeartbeat } from "@/hooks/useReplayHeartbeat"
 import { CollapseCountdown } from "./CollapseCountdown"
 import { cn } from "../lib/utils"
 import { useSimulatorStore } from "../store/useSimulatorStore"
@@ -55,10 +56,12 @@ type NormalView = "heart-rate" | "time"
  * Renders the simulator's display-only smartwatch and accessible physical side button.
  */
 export function WatchFace({ side = "right" }: WatchFaceProps): JSX.Element {
-  const stage = useSimulatorStore((state) => state.prediction?.stage ?? "normal")
-  const heartRate = useSimulatorStore((state) => state.readings.at(-1)?.hr ?? null)
-  const oxygenSaturation = useSimulatorStore((state) => state.readings.at(-1)?.spo2 ?? null)
-  const scenario = useSimulatorStore((state) => state.scenario)
+  const stage = useSimulatorStore((state) => state.frame.stage)
+  const heartRate = useSimulatorStore((state) => Math.round(state.frame.hr))
+  const activity = useSimulatorStore((state) => state.frame.motion.activity)
+  const stairScene = useSimulatorStore((state) => state.frame.motion.setting === "stairs")
+  const stairSeat = useSimulatorStore((state) => state.frame.motion.setting === "stairs" && state.frame.motion.sit > 0.9)
+  const heartRef = useReplayHeartbeat<SVGSVGElement>()
   const alertState = useSimulatorStore((state) => state.alertState)
   const alertSource = useSimulatorStore((state) => state.alertSource)
   const alertStartedAt = useSimulatorStore((state) => state.alertStartedAt)
@@ -269,8 +272,6 @@ export function WatchFace({ side = "right" }: WatchFaceProps): JSX.Element {
     hour: "2-digit",
     minute: "2-digit",
   }).format(now)
-  const activityLabel =
-    scenario === "run" ? "Running" : scenario === "walk" ? "Walking" : "Standing"
   const buttonLabel =
     alertState === "countdown"
       ? "I'm OK"
@@ -338,17 +339,13 @@ export function WatchFace({ side = "right" }: WatchFaceProps): JSX.Element {
                 <>
                   <time className="text-base font-medium tabular-nums">{time}</time>
                   <div className="mt-3 flex items-center gap-2">
-                    <Heart className="size-4 animate-pulse fill-current text-background motion-reduce:animate-none" />
+                    <Heart ref={heartRef} className="size-4 fill-current text-background" aria-hidden="true" />
                     <span className="text-5xl font-semibold tabular-nums">
                       {heartRate ?? "--"}
                     </span>
                   </div>
                   <span className="text-xs uppercase tracking-widest">BPM</span>
-                  <div className="mt-3 flex w-full justify-between text-xs">
-                    <span>SpO₂</span>
-                    <span>{oxygenSaturation ?? "--"}%</span>
-                  </div>
-                  <span className="mt-3 text-xs">{activityLabel}</span>
+                  <span className="mt-3 text-xs capitalize">{activity}</span>
                   <span className="mt-2 flex items-center gap-2 text-xs text-success-foreground">
                     <span className="size-2 rounded-full bg-watch-success" aria-hidden="true" />
                     Normal
@@ -359,11 +356,11 @@ export function WatchFace({ side = "right" }: WatchFaceProps): JSX.Element {
             {screenState === "warning" && (
               <>
                 <AlertTriangle className="size-9" aria-hidden="true" />
-                <p className="mt-3 text-xl font-semibold">Sit or lie down now</p>
+                <p className="mt-3 text-xl font-semibold">{stairSeat ? "Stay seated" : stairScene ? "Stop and sit down" : "Sit or lie down now"}</p>
                 <p className="mt-2 text-3xl font-semibold tabular-nums">
                   {heartRate ?? "--"} <span className="text-sm">BPM</span>
                 </p>
-                <p className="mt-3 text-xs">Sit down · press side button to dismiss</p>
+                <p className="mt-3 text-xs">{stairSeat ? "Low heart rate · rest on the step" : stairScene ? "Use the handrail" : "Lower yourself to the floor"}</p>
               </>
             )}
 
@@ -378,6 +375,7 @@ export function WatchFace({ side = "right" }: WatchFaceProps): JSX.Element {
                 <p className="text-2xl font-semibold" aria-live="assertive">
                   Are you OK?
                 </p>
+                <p className="mt-2 text-2xl font-semibold tabular-nums">{heartRate} BPM</p>
                 <CollapseCountdown startedAt={alertStartedAt} onComplete={markAlerted} />
                 <p className="mt-2 text-xs">Press side button if OK</p>
               </>

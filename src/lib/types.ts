@@ -3,7 +3,7 @@ export type Scenario = "stand" | "walk" | "run" | "faint"
 
 export type Camera = "third" | "first"
 
-export type Activity = "standing" | "walking" | "running" | "lying"
+export type Activity = "standing" | "walking" | "running" | "sitting" | "lying"
 
 /** normal = no faint; warning = pre-faint signs; collapse = fall detected. */
 export type Stage = "normal" | "warning" | "collapse"
@@ -34,11 +34,4 @@ export type Prediction = {
 export type VitalPoint = {
   readonly t: number // seconds since the simulation started
   readonly hr: number
-  readonly perfusion: number // % of normal
-}
-
-export type ScenarioChange = {
-  readonly at: number // seconds since the simulation started
-  readonly from: Scenario
-  readonly to: Scenario
 }

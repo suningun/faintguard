@@ -1,15 +1,15 @@
 # FaintGuard
 
-FaintGuard is a browser-based simulator for a wearable band. Explore activity and faint-risk scenarios while viewing simulated heart-rate and PPG readings, prediction output, perfusion, and a before/after comparison.
+FaintGuard is a browser-based wearable demo that replays recorded heartbeats alongside a character animation, watch display, and rolling heart-rate chart.
 
 The app runs locally in the browser and does not require a backend. It is a demonstration, not a medical device or a substitute for professional advice.
 
 ## Features
 
-- Switch between standing, walking, and running, or run a faint scenario through its warning and collapse stages.
-- View the simulation from third-person and first-person camera panels, alongside a live watch display.
-- Explore a warm city-sidewalk scene with moving street scenery and a 2D canvas fallback when WebGL or the 3D character model is unavailable.
-- Review heart-rate, PPG, prediction, perfusion, and before/after readings.
+- **Faint** replays two candidate events from the tilt-test recordings. Choose **Standing up quickly** to see the wearer get dizzy and lower themself to a rug after the watch warning, or **Walking up stairs alone** to see them stop, grab the rail, and sit on a step. Each clip contains 15 seconds of lead-in, the flagged interval, and 15 seconds of recovery.
+- **No faint** pairs a sunset shore, park trail, and running track with three looping [WildPPG](https://siplab.org/projects/WildPPG) excerpts. The clips were selected using accelerometer intensity and cadence. The activity labels describe the demo poses.
+- Both camera views, the band display, and heart rate fit on one screen in fullscreen. Press Esc to exit.
+- The ECG-derived heart rate and schematic pulse follow the same timeline as the animation. The rolling chart shades flagged intervals as they play.
 
 ## Get started
 
@@ -22,6 +22,12 @@ npm run dev
 
 Open the local URL printed by Vite.
 
+## Replay data
+
+The small `src/sim/recordings.json` asset ships with the demo. Its source metadata identifies the recorded windows. A four-second bridge eases the pulse cadence between clips and at loop boundaries. The tilt flags mark sustained changes detected in the recordings. The demo places the band warning five seconds before each flag to show how the wearer can respond. The WildPPG clips were screened using chest ECG and the same sustained heart-rate rule.
+
+To rebuild the asset, run `python scripts/build_replays.py` from `faintguard` with NumPy and SciPy installed. The script reads the original tilt CSVs in `../faint_alert/data/tilt-data` and the WildPPG MAT files in `data/WildPPG/data`. It converts the selected WildPPG ECG and baseline excerpts to temporary timestamped CSVs before screening them.
+
 ## Project commands
 
 | Command | Description |
@@ -31,12 +37,6 @@ Open the local URL printed by Vite.
 | `npm run lint` | Run Oxlint. |
 | `npm run preview` | Preview the production build locally. |
 
-## Scene assets
-
-The 3D character is loaded from `public/models/character.glb`. It should contain a body mesh and the animation clips `Idle`, `Walk`, `Run`, `DizzyIdle`, and `Fall`. If WebGL is unavailable or the character cannot be loaded, the camera panels use the 2D scene fallback.
-
-City textures, the street HDRI, and the street-lamp model are in [public/env/street/](./public/env/street/). Their sources and licenses are listed in [public/env/CREDITS.md](./public/env/CREDITS.md).
-
 ## Frontend architecture
 
 ### Stack
@@ -45,16 +45,15 @@ City textures, the street HDRI, and the street-lamp model are in [public/env/str
 - **Vite** runs the development server and production build; **Oxlint** checks the source.
 - **React Router** uses hash routing, with `/` redirecting to `#/simulator`.
 - **Tailwind CSS** styles the interface; **Zustand** holds the live simulator state.
-- **Recharts** renders the before/after graph, while **Three.js**, React Three Fiber, and Drei power the 3D camera scenes.
+- **Recharts** renders the rolling graph. **Three.js** and React Three Fiber power the 3D camera scenes.
 - **Lucide React** supplies the interface icons.
 
 ### Data flow
 
-1. [src/views/Simulator.tsx](./src/views/Simulator.tsx) provides scenario controls and composes the watch, vital-sign, prediction, perfusion, and chart cards.
-2. [src/hooks/useBandSimulation.ts](./src/hooks/useBandSimulation.ts) generates a reading each second using [src/sim/bandSimulator.ts](./src/sim/bandSimulator.ts), then sends the reading window to [src/model/predict.ts](./src/model/predict.ts).
-3. The prediction result and readings update [src/store/useSimulatorStore.ts](./src/store/useSimulatorStore.ts). The store keeps a rolling 60-second model input window and three-minute chart history; UI components subscribe to the state they need.
-4. `predict()` currently delegates to the rule-based [src/model/fallback.ts](./src/model/fallback.ts). It is the single integration point for future LiteRT inference.
-5. Each camera panel lazy-loads the 3D scene. The scene uses the character model and moving city world; it falls back to the 2D canvas when WebGL or the character asset is unavailable.
+1. [src/views/Simulator.tsx](./src/views/Simulator.tsx) selects a replay track and composes the watch, vital-sign, status, and chart cards.
+2. [src/sim/replay.ts](./src/sim/replay.ts) derives rate and pulse timing from recorded ECG beats. It also maps the event windows onto the wearable status and scene animation.
+3. [src/store/useSimulatorStore.ts](./src/store/useSimulatorStore.ts) owns the replay clock. The graph and cards read published samples, and both camera scenes and the pulse animation sample the same clock per frame.
+4. Each camera lazy-loads the 3D scene and uses the 2D canvas view if WebGL is unavailable. The scenery and outfits are built from procedural geometry. Both renderers use the movement and pose timing in [src/sim/sceneMotion.ts](./src/sim/sceneMotion.ts).
 
 ### Source map
 
@@ -63,5 +62,5 @@ City textures, the street HDRI, and the street-lamp model are in [public/env/str
 - [src/lib/](./src/lib/) — shared types, vital calculations, advice, and utilities.
 - [src/store/](./src/store/) — Zustand state and safe browser-storage helpers.
 - [src/components/](./src/components/) — reusable simulator cards, watch display, chart, and 2D camera fallback.
-- [src/components/scene/](./src/components/scene/) — 3D character, camera rig, city world, and scene wrapper.
+- [src/components/scene/](./src/components/scene/) — 3D character, camera rig, environments, and scene wrapper.
 # faintguard

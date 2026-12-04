@@ -1,912 +1,391 @@
+import { useMemo, useRef, type JSX } from "react"
+import { useFrame } from "@react-three/fiber"
+import { BackSide, Color, Group, Quaternion, Vector3, type ShaderMaterial } from "three"
 import {
-  Component,
-  Suspense,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type JSX,
-  type MutableRefObject,
-  type ReactNode,
-} from "react"
-import { useFrame, useThree } from "@react-three/fiber"
-import { Environment } from "@react-three/drei"
-import {
-  CanvasTexture,
-  Color,
-  BufferGeometry,
-  Mesh,
-  RepeatWrapping,
-  SRGBColorSpace,
-  Texture,
-  TextureLoader,
-  type Group,
-  type Material,
-  type Object3D,
-} from "three"
-import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js"
+  STAIR_COUNT, STAIR_DEPTH, STAIR_RISE, STAIR_START, type SceneSetting,
+} from "@/sim/sceneMotion"
+import { readReplay } from "@/store/useSimulatorStore"
 
-type WorldProps = {
-  readonly speed: { current: number }
-}
+type Vec3 = [number, number, number]
 
-type StreetAssets = {
-  readonly pavement: Texture
-  readonly asphalt: Texture
-  readonly curb: Texture
-  readonly wall: Texture
-  readonly streetLamp: GLTF
-}
+const LIGHTING = {
+  beach: { sky: "#deb29d", horizon: "#ffb274", zenith: "#6e8dac", sun: "#ffe3ad", key: "#ffd19a", fog: 0.008 },
+  park: { sky: "#cadfd4", horizon: "#edf5d6", zenith: "#8bbbd2", sun: "#fff4c4", key: "#fff1c5", fog: 0.022 },
+  track: { sky: "#c7dbe9", horizon: "#fee5cd", zenith: "#90b8de", sun: "#fff8df", key: "#ffefd8", fog: 0.015 },
+  "stand-up": { sky: "#e0e7e0", horizon: "#faf0dc", zenith: "#aec9ce", sun: "#fff5d8", key: "#ffe3bd", fog: 0 },
+  stairs: { sky: "#b8ced9", horizon: "#f3f2e6", zenith: "#8caec6", sun: "#fff8e6", key: "#fbf4dc", fog: 0.005 },
+} as const
 
-type StreetAssetBoundaryProps = {
-  readonly children: ReactNode
-  readonly onFailure: (error: Error) => void
-}
-
-type StreetAssetBoundaryState = {
-  readonly failed: boolean
-}
-
-type StreetSegmentProps = {
-  readonly index: number
-  readonly assets: StreetAssets
-}
-
-type ShopHouseProps = {
-  readonly side: 1 | -1
-  readonly variant: number
-  readonly wallTexture: Texture
-}
-
-type TreeProps = {
-  readonly position: readonly [number, number, number]
-}
-
-const STREET_ASSET_PATH = "/env/street/"
-const PAVEMENT_URL = `${STREET_ASSET_PATH}pavement_02_diff_1k.webp`
-const ASPHALT_URL = `${STREET_ASSET_PATH}asphalt_06_diff_1k.webp`
-const CURB_URL = `${STREET_ASSET_PATH}concrete_floor_01_diff_1k.webp`
-const HDRI_URL = `${STREET_ASSET_PATH}wide_street_01_1k.hdr`
-const STREET_LAMP_URL = `${STREET_ASSET_PATH}kenney-light-curved.glb`
-const WORLD_GROUND_LENGTH = 1000
-const WORLD_GROUND_CENTER_Z = -480
-const SIDEWALK_WIDTH = 10
-const SIDEWALK_CENTER_X = 1.2
-const ROAD_WIDTH = 8.2
-const ROAD_CENTER_X = -8.25
-const CURB_CENTER_X = -3.95
-const STREET_SEGMENT_LENGTH = 24
-const STREET_SEGMENT_COUNT = 6
-const STREET_RECYCLE_Z = 14
-const STREET_RECYCLE_DISTANCE = STREET_SEGMENT_LENGTH * STREET_SEGMENT_COUNT
-const DISTANT_BUILDING_SPACING = 42
-const DISTANT_BUILDING_COUNT = 6
-const DISTANT_BUILDING_RECYCLE_DISTANCE =
-  DISTANT_BUILDING_SPACING * DISTANT_BUILDING_COUNT
-const DISTANT_BUILDING_PARALLAX = 0.18
-const MAX_FRAME_DELTA_SECONDS = 0.05
-const GROUND_SCROLL_SCALE = 0.035
-const PAVEMENT_SCROLL_SCALE = 0.048
-const ROAD_SCROLL_SCALE = 0.055
-const REPORTED_ASSET_FAILURES = new Set<string>()
-const SHOP_NAMES = [
-  "Soi Nine",
-  "River Walk",
-  "Mali Pantry",
-  "Golden Mango",
-  "Morning Lotus",
-  "Corner House",
-] as const
-const FACADE_COLORS = [
-  "#E2C9A8",
-  "#D9C6B4",
-  "#D8D6C7",
-  "#E6D3B4",
-  "#D6C2AE",
-  "#E2D6C1",
-] as const
-const AWNING_COLORS = [
-  "#A85F47",
-  "#728875",
-  "#C28B53",
-  "#7E7163",
-  "#B06D57",
-  "#6F8581",
-] as const
-const SEGMENT_INDICES = Array.from({ length: STREET_SEGMENT_COUNT }, (_, index) => index)
-const DISTANT_BUILDING_INDICES = Array.from(
-  { length: DISTANT_BUILDING_COUNT },
-  (_, index) => index,
-)
-
-class StreetAssetBoundary extends Component<
-  StreetAssetBoundaryProps,
-  StreetAssetBoundaryState
-> {
-  state: StreetAssetBoundaryState = { failed: false }
-
-  static getDerivedStateFromError(): StreetAssetBoundaryState {
-    return { failed: true }
+const SKY_VERTEX = `
+  varying vec3 direction;
+  void main() {
+    direction = normalize(position);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
-
-  componentDidCatch(error: Error): void {
-    this.props.onFailure(error)
+`
+const SKY_FRAGMENT = `
+  varying vec3 direction;
+  uniform vec3 horizon;
+  uniform vec3 zenith;
+  uniform vec3 sunColor;
+  uniform vec3 sunDirection;
+  void main() {
+    vec3 ray = normalize(direction);
+    float height = clamp(ray.y, 0.0, 1.0);
+    vec3 sky = mix(horizon, zenith, pow(smoothstep(0.0, 0.8, height), 0.55));
+    float disk = length(ray - sunDirection);
+    sky += sunColor * (0.32 * exp(-disk * 8.0) + 0.68 * exp(-disk * 28.0));
+    sky = mix(sky, sunColor * 1.15, 1.0 - smoothstep(0.029, 0.034, disk));
+    gl_FragColor = vec4(sky, 1.0);
+    #include <colorspace_fragment>
   }
+`
 
-  render(): ReactNode {
-    return this.state.failed ? null : this.props.children
-  }
-}
-
-function configureTexture(
-  texture: Texture,
-  repeatX: number,
-  repeatY: number,
-): Texture {
-  texture.colorSpace = SRGBColorSpace
-  texture.wrapS = RepeatWrapping
-  texture.wrapT = RepeatWrapping
-  texture.repeat.set(repeatX, repeatY)
-  texture.needsUpdate = true
-  return texture
-}
-
-function disposeScene(scene: Object3D): void {
-  const geometries = new Set<BufferGeometry>()
-  const materials = new Set<Material>()
-  const textures = new Set<Texture>()
-
-  scene.traverse((child) => {
-    if (!(child instanceof Mesh)) return
-    geometries.add(child.geometry)
-    const childMaterials = Array.isArray(child.material)
-      ? child.material
-      : [child.material]
-    for (const material of childMaterials) {
-      materials.add(material)
-      for (const value of Object.values(material)) {
-        if (value instanceof Texture) textures.add(value)
-      }
+function Sky({ setting }: { readonly setting: SceneSetting }): JSX.Element {
+  const uniforms = useMemo(() => {
+    const lighting = LIGHTING[setting]
+    return {
+      horizon: { value: new Color(lighting.horizon) },
+      zenith: { value: new Color(lighting.zenith) },
+      sunColor: { value: new Color(lighting.sun) },
+      sunDirection: { value: new Vector3(-0.18, setting === "beach" ? 0.052 : 0.46, -1).normalize() },
     }
-  })
-
-  for (const geometry of geometries) geometry.dispose()
-  for (const texture of textures) texture.dispose()
-  for (const material of materials) material.dispose()
-}
-
-function disposeStreetAssets(assets: StreetAssets): void {
-  assets.pavement.dispose()
-  assets.asphalt.dispose()
-  assets.curb.dispose()
-  assets.wall.dispose()
-  disposeScene(assets.streetLamp.scene)
-}
-
-function getAssetFile(reason: unknown, fallback: string): string {
-  if (!(reason instanceof Error)) return fallback
-  const match = reason.message.match(/public\/env\/street\/[^\s]+/)
-  return match?.[0] ?? fallback
-}
-
-function reportAssetFailure(
-  reason: unknown,
-  fallback = "a street-scene asset",
-): string {
-  const file = getAssetFile(reason, fallback)
-  if (!REPORTED_ASSET_FAILURES.has(file)) {
-    REPORTED_ASSET_FAILURES.add(file)
-    console.error(`Street asset ${file} failed to load; using the plain city fallback.`, reason)
-  }
-  return file
-}
-
-function loadStreetAsset<T>(fileName: string, load: () => Promise<T>): Promise<T> {
-  return load().catch((cause: unknown) => {
-    throw new Error(`Unable to load public/env/street/${fileName}`, { cause })
-  })
-}
-
-function createSignTexture(label: string): Texture {
-  const canvas = document.createElement("canvas")
-  canvas.width = 512
-  canvas.height = 112
-  const context = canvas.getContext("2d")
-  if (!context) throw new Error("Unable to create the shop sign texture.")
-
-  context.fillStyle = "#F2D8A7"
-  context.fillRect(0, 0, canvas.width, canvas.height)
-  context.fillStyle = "#5B4939"
-  context.textAlign = "center"
-  context.textBaseline = "middle"
-  context.font = "600 48px sans-serif"
-  context.fillText(label, canvas.width / 2, canvas.height / 2, 460)
-
-  const texture = new CanvasTexture(canvas)
-  texture.colorSpace = SRGBColorSpace
-  texture.needsUpdate = true
-  return texture
-}
-
-function ShopHouse({
-  side,
-  variant,
-  wallTexture,
-}: ShopHouseProps): JSX.Element {
-  const signTexture = useMemo(
-    () => createSignTexture(SHOP_NAMES[variant % SHOP_NAMES.length]),
-    [variant],
-  )
-  const floors = 3 + (variant % 3)
-  const buildingHeight = floors * 3.05
-  const centerX = side === 1 ? 9.35 : -15.2
-  const facadeX = centerX - side * 2.85
-  const facadeRotation = -side * Math.PI / 2
-  const frontOffset = -side * 0.06
-  const awningColor = AWNING_COLORS[variant % AWNING_COLORS.length]
-  const wallColor = FACADE_COLORS[variant % FACADE_COLORS.length]
-
-  useEffect(() => () => signTexture.dispose(), [signTexture])
-
+  }, [setting])
   return (
-    <group>
-      <mesh
-        castShadow
-        receiveShadow
-        position={[centerX, buildingHeight / 2, 0]}
-      >
-        <boxGeometry args={[5.7, buildingHeight, STREET_SEGMENT_LENGTH]} />
-        <meshStandardMaterial
-          color={wallColor}
-          map={wallTexture}
-          roughness={0.92}
-        />
-      </mesh>
-      <mesh
-        position={[facadeX, 1.25, 0]}
-        rotation={[0, facadeRotation, 0]}
-      >
-        <boxGeometry args={[0.08, 2.5, STREET_SEGMENT_LENGTH - 1]} />
-        <meshStandardMaterial color="#65584B" roughness={0.82} />
-      </mesh>
-      {Array.from({ length: floors - 1 }, (_, floorIndex) => {
-        const windowHeight = 3.05 + floorIndex * 3.05
-        return (
-          <group key={`floor-${floorIndex}`}>
-            {[-1, 1].map((windowSide) => (
-              <mesh
-                key={`window-${windowSide}`}
-                castShadow
-                position={[
-                  facadeX + frontOffset,
-                  windowHeight,
-                  windowSide * 4.2,
-                ]}
-              >
-                <boxGeometry args={[0.1, 1.2, 1.5]} />
-                <meshStandardMaterial
-                  color="#72979A"
-                  metalness={0.1}
-                  roughness={0.36}
-                />
-              </mesh>
-            ))}
-            {floorIndex > 0 && (
-              <group position={[facadeX - side * 0.5, windowHeight - 0.75, 0]}>
-                <mesh castShadow>
-                  <boxGeometry args={[0.9, 0.12, 6.2]} />
-                  <meshStandardMaterial color="#B5A58E" roughness={0.9} />
-                </mesh>
-                <mesh position={[-side * 0.42, 0.38, 0]} castShadow>
-                  <boxGeometry args={[0.08, 0.72, 6.2]} />
-                  <meshStandardMaterial color="#786B5D" roughness={0.88} />
-                </mesh>
-              </group>
-            )}
-          </group>
-        )
-      })}
-      <mesh
-        position={[facadeX + frontOffset, 2.85, 0]}
-        rotation={[0, facadeRotation, 0]}
-      >
-        <boxGeometry args={[0.1, 1.75, 5.2]} />
-        <meshStandardMaterial color="#4F5550" roughness={0.52} />
-      </mesh>
-      <mesh
-        position={[facadeX - side * 0.52, 3.05, 0]}
-        castShadow
-      >
-        <boxGeometry args={[1.05, 0.14, 6.4]} />
-        <meshStandardMaterial color={awningColor} roughness={0.8} />
-      </mesh>
-      <mesh
-        position={[facadeX - side * 1.04, 2.7, 0]}
-        castShadow
-      >
-        <boxGeometry args={[0.12, 0.55, 6.4]} />
-        <meshStandardMaterial color={awningColor} roughness={0.8} />
-      </mesh>
-      <mesh
-        position={[facadeX - side * 0.13, 3.75, 0]}
-        rotation={[0, facadeRotation, 0]}
-      >
-        <planeGeometry args={[4.2, 0.8]} />
-        <meshBasicMaterial map={signTexture} toneMapped={false} />
-      </mesh>
-      {[-1, 1].map((unitSide) => (
-        <mesh
-          key={`aircon-${unitSide}`}
-          position={[facadeX - side * 0.2, 5.15, unitSide * 5]}
-          castShadow
-        >
-          <boxGeometry args={[0.55, 0.48, 1.15]} />
-          <meshStandardMaterial color="#DDD4C4" roughness={0.86} />
-        </mesh>
-      ))}
-    </group>
+    <mesh>
+      <sphereGeometry args={[200, 28, 20]} />
+      <shaderMaterial side={BackSide} depthWrite={false} uniforms={uniforms} vertexShader={SKY_VERTEX} fragmentShader={SKY_FRAGMENT} />
+    </mesh>
   )
 }
 
-function StreetTree({ position }: TreeProps): JSX.Element {
-  return (
-    <group position={position}>
-      <mesh position={[0, 0.08, 0]} receiveShadow>
-        <boxGeometry args={[1.5, 0.16, 1.5]} />
-        <meshStandardMaterial color="#867E6C" roughness={1} />
-      </mesh>
-      <mesh castShadow position={[0, 1.25, 0]}>
-        <cylinderGeometry args={[0.12, 0.2, 2.45, 7]} />
-        <meshStandardMaterial color="#80674F" roughness={1} />
-      </mesh>
-      <mesh castShadow position={[0, 3.05, 0]}>
-        <icosahedronGeometry args={[1.15, 1]} />
-        <meshStandardMaterial color="#66816B" roughness={1} />
-      </mesh>
-      <mesh castShadow position={[0.62, 2.7, 0.16]} scale={0.72}>
-        <dodecahedronGeometry args={[1, 0]} />
-        <meshStandardMaterial color="#789174" roughness={1} />
-      </mesh>
-    </group>
-  )
-}
-
-function Bench(): JSX.Element {
-  return (
-    <group position={[1.6, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-      <mesh position={[0, 0.5, 0]} castShadow>
-        <boxGeometry args={[0.5, 0.12, 1.8]} />
-        <meshStandardMaterial color="#87694D" roughness={0.8} />
-      </mesh>
-      <mesh position={[0, 0.95, -0.78]} castShadow>
-        <boxGeometry args={[0.12, 0.9, 1.8]} />
-        <meshStandardMaterial color="#87694D" roughness={0.8} />
-      </mesh>
-      {[-0.65, 0.65].map((support) => (
-        <mesh key={support} position={[0, 0.25, support]} castShadow>
-          <boxGeometry args={[0.42, 0.5, 0.12]} />
-          <meshStandardMaterial color="#665B4D" roughness={0.9} />
-        </mesh>
-      ))}
-    </group>
-  )
-}
-
-function PottedPlant({
-  position,
-}: TreeProps): JSX.Element {
-  return (
-    <group position={position}>
-      <mesh position={[0, 0.3, 0]} castShadow>
-        <cylinderGeometry args={[0.26, 0.2, 0.56, 8]} />
-        <meshStandardMaterial color="#A96E4F" roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 0.95, 0]} castShadow>
-        <icosahedronGeometry args={[0.62, 0]} />
-        <meshStandardMaterial color="#71866A" roughness={1} />
-      </mesh>
-      <mesh position={[0.22, 1.05, 0.14]} scale={0.58} castShadow>
-        <dodecahedronGeometry args={[0.5, 0]} />
-        <meshStandardMaterial color="#849375" roughness={1} />
-      </mesh>
-    </group>
-  )
-}
-
-function FoodCart(): JSX.Element {
-  return (
-    <group position={[-1.2, 0, 0]} rotation={[0, -Math.PI / 2, 0]}>
-      <mesh position={[0, 0.75, 0]} castShadow>
-        <boxGeometry args={[1.5, 1.2, 2.1]} />
-        <meshStandardMaterial color="#C28C57" roughness={0.8} />
-      </mesh>
-      <mesh position={[0, 1.5, 0]} castShadow>
-        <boxGeometry args={[1.8, 0.12, 2.35]} />
-        <meshStandardMaterial color="#9C6047" roughness={0.8} />
-      </mesh>
-      <mesh position={[0, 1.92, 0]} castShadow>
-        <boxGeometry args={[0.12, 0.78, 0.12]} />
-        <meshStandardMaterial color="#705944" roughness={0.9} />
-      </mesh>
-      {[-0.65, 0.65].map((wheel) => (
-        <mesh
-          key={wheel}
-          position={[0.82, 0.28, wheel]}
-          rotation={[0, 0, Math.PI / 2]}
-          castShadow
-        >
-          <cylinderGeometry args={[0.24, 0.24, 0.12, 10]} />
-          <meshStandardMaterial color="#746D61" roughness={0.9} />
-        </mesh>
-      ))}
-    </group>
-  )
-}
-
-function Scooter(): JSX.Element {
-  return (
-    <group position={[-2.8, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-      <mesh position={[0, 0.72, 0]} castShadow>
-        <boxGeometry args={[0.46, 0.6, 1.35]} />
-        <meshStandardMaterial color="#65827C" roughness={0.58} />
-      </mesh>
-      <mesh position={[0, 1.14, -0.18]} castShadow>
-        <boxGeometry args={[0.5, 0.17, 0.75]} />
-        <meshStandardMaterial color="#4B4F4B" roughness={0.6} />
-      </mesh>
-      {[-0.55, 0.55].map((wheel) => (
-        <mesh
-          key={wheel}
-          position={[0, 0.34, wheel]}
-          rotation={[0, 0, Math.PI / 2]}
-          castShadow
-        >
-          <cylinderGeometry args={[0.34, 0.34, 0.13, 12]} />
-          <meshStandardMaterial color="#5F5E58" roughness={0.9} />
-        </mesh>
-      ))}
-      <mesh position={[0, 1.12, 0.52]} castShadow>
-        <cylinderGeometry args={[0.05, 0.05, 0.62, 8]} />
-        <meshStandardMaterial color="#827660" roughness={0.7} />
-      </mesh>
-      <mesh position={[0, 1.42, 0.52]} castShadow>
-        <boxGeometry args={[0.72, 0.08, 0.1]} />
-        <meshStandardMaterial color="#746B5C" roughness={0.75} />
-      </mesh>
-    </group>
-  )
-}
-
-function TukTuk(): JSX.Element {
-  return (
-    <group position={[-3.05, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-      <mesh position={[0, 0.8, 0]} castShadow>
-        <boxGeometry args={[1.55, 1.15, 2.5]} />
-        <meshStandardMaterial color="#B87547" roughness={0.7} />
-      </mesh>
-      <mesh position={[0, 1.75, -0.1]} castShadow>
-        <boxGeometry args={[1.72, 0.16, 2.25]} />
-        <meshStandardMaterial color="#D3AD72" roughness={0.75} />
-      </mesh>
-      <mesh position={[0, 1.35, 0.95]} castShadow>
-        <boxGeometry args={[1.15, 0.62, 0.08]} />
-        <meshStandardMaterial color="#759196" metalness={0.08} roughness={0.35} />
-      </mesh>
-      {[-0.95, 0.95].map((wheel) => (
-        <mesh
-          key={wheel}
-          position={[0.7, 0.35, wheel]}
-          rotation={[0, 0, Math.PI / 2]}
-          castShadow
-        >
-          <cylinderGeometry args={[0.38, 0.38, 0.17, 12]} />
-          <meshStandardMaterial color="#5D5C56" roughness={0.9} />
-        </mesh>
-      ))}
-    </group>
-  )
-}
-
-function StreetSegment({ index, assets }: StreetSegmentProps): JSX.Element {
-  const lampInstance = useMemo(
-    () => assets.streetLamp.scene.clone(true),
-    [assets.streetLamp.scene],
-  )
-
-  return (
-    <group>
-      <ShopHouse
-        side={1}
-        variant={index}
-        wallTexture={assets.wall}
-      />
-      <ShopHouse
-        side={-1}
-        variant={index + 2}
-        wallTexture={assets.wall}
-      />
-      {index % 2 === 0 ? (
-        <>
-          <primitive
-            object={lampInstance}
-            position={[4.4, 0, -6]}
-            scale={6.8}
-            dispose={null}
-          />
-          <StreetTree position={[5.05, 0, -18]} />
-          <PottedPlant position={[5.35, 0, -2]} />
-        </>
-      ) : (
-        <>
-          <StreetTree position={[5.05, 0, -6]} />
-          <primitive
-            object={lampInstance}
-            position={[4.4, 0, -18]}
-            scale={6.8}
-            dispose={null}
-          />
-          <PottedPlant position={[5.35, 0, -14]} />
-        </>
-      )}
-      {index % 2 === 1 && <Bench />}
-      {index % 3 === 0 ? <FoodCart /> : <Scooter />}
-      {index % 3 === 2 && <TukTuk />}
-      <mesh position={[ROAD_CENTER_X - 1.9, -0.02, 0]}>
-        <boxGeometry args={[0.12, 0.018, 5.8]} />
-        <meshStandardMaterial color="#C7B99A" roughness={1} transparent opacity={0.58} />
-      </mesh>
-      <mesh position={[ROAD_CENTER_X + 1.8, -0.02, -9]}>
-        <boxGeometry args={[0.1, 0.018, 4.8]} />
-        <meshStandardMaterial color="#BFB39A" roughness={1} transparent opacity={0.48} />
-      </mesh>
-    </group>
-  )
-}
-
-function DistantBuilding({ index }: { readonly index: number }): JSX.Element {
-  const height = 11 + (index % 3) * 2.5
-  const side = index % 2 === 0 ? 1 : -1
-  const x = side * (19 + (index % 3) * 2)
-
-  return (
-    <group position={[x, 0, 0]}>
-      <mesh position={[0, height / 2, 0]}>
-        <boxGeometry args={[7, height, 30]} />
-        <meshStandardMaterial
-          color={index % 2 === 0 ? "#D5C5B1" : "#D0C5B4"}
-          roughness={1}
-        />
-      </mesh>
-      {Array.from({ length: 3 }, (_, windowIndex) => (
-        <mesh
-          key={windowIndex}
-          position={[-side * 3.56, 3.2 + windowIndex * 2.6, 0]}
-          rotation={[0, -side * Math.PI / 2, 0]}
-        >
-          <planeGeometry args={[4, 1.15]} />
-          <meshStandardMaterial
-            color="#8F9D98"
-            roughness={0.65}
-            transparent
-            opacity={0.72}
-          />
-        </mesh>
-      ))}
-    </group>
-  )
-}
-
-function FallbackStreet({
-  segmentRefs,
-  distantRefs,
-}: {
-  readonly segmentRefs: MutableRefObject<Array<Group | null>>
-  readonly distantRefs: MutableRefObject<Array<Group | null>>
+function Block({ at, size, color, metal = 0 }: {
+  readonly at: Vec3
+  readonly size: Vec3
+  readonly color: string
+  readonly metal?: number
 }): JSX.Element {
   return (
+    <mesh position={at} receiveShadow>
+      <boxGeometry args={size} />
+      <meshStandardMaterial color={color} metalness={metal} roughness={0.83} />
+    </mesh>
+  )
+}
+
+function Rail({ from, to, radius = 0.027, color = "#47616a" }: {
+  readonly from: Vec3
+  readonly to: Vec3
+  readonly radius?: number
+  readonly color?: string
+}): JSX.Element {
+  const start = new Vector3(...from)
+  const direction = new Vector3(...to).sub(start)
+  const length = direction.length()
+  const center = start.addScaledVector(direction, 0.5)
+  const rotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction.normalize())
+  return (
+    <mesh position={center} quaternion={rotation}>
+      <cylinderGeometry args={[radius, radius, length, 8]} />
+      <meshStandardMaterial color={color} roughness={0.55} />
+    </mesh>
+  )
+}
+
+const WATER_VERTEX = `
+  varying vec3 world;
+  void main() {
+    vec4 p = modelMatrix * vec4(position, 1.0);
+    world = p.xyz;
+    gl_Position = projectionMatrix * viewMatrix * p;
+  }
+`
+const WATER_FRAGMENT = `
+  varying vec3 world;
+  uniform float time;
+  uniform vec3 nearWater;
+  uniform vec3 farWater;
+  uniform vec3 glint;
+  uniform vec3 foam;
+  void main() {
+    float distanceToShore = -world.z - 5.3;
+    float shore = 0.27 * sin(world.x * 0.7 + time * 0.9) + 0.25 * sin(time * 1.25);
+    if (distanceToShore < shore) discard;
+    float ripple = sin(world.z * 6.2 + world.x * 2.4 + time * 2.4) *
+      sin(world.z * 3.7 - world.x * 2.1 - time * 1.6);
+    float depth = smoothstep(0.0, 45.0, distanceToShore);
+    vec3 color = mix(nearWater, farWater, depth);
+    color += ripple * 0.022;
+    float reflection = exp(-abs(world.x + 0.18 * distanceToShore) * (0.30 / (1.0 + depth * 2.0)));
+    color = mix(color, glint, reflection * (0.15 + 0.48 * smoothstep(0.17, 0.9, ripple)) * (0.46 + 0.54 * depth));
+    float wash = 1.0 - smoothstep(0.02, 0.24, distanceToShore - shore);
+    color = mix(color, foam, wash * 0.82);
+    gl_FragColor = vec4(color, 1.0);
+    #include <colorspace_fragment>
+  }
+`
+
+function SunsetSea(): JSX.Element {
+  const ocean = useRef<ShaderMaterial>(null)
+  const uniforms = useMemo(() => ({
+    time: { value: 0 }, nearWater: { value: new Color("#648b91") },
+    farWater: { value: new Color("#667c9a") }, foam: { value: new Color("#f5dec1") },
+    glint: { value: new Color("#ffcd93") },
+  }), [])
+  useFrame(({ clock }) => {
+    if (ocean.current) ocean.current.uniforms.time.value = clock.elapsedTime
+  })
+  return (
     <>
-      <color attach="background" args={["#E9D7BF"]} />
-      <fog attach="fog" args={["#E9D7BF", 55, 170]} />
-      <mesh
-        position={[SIDEWALK_CENTER_X, 0, WORLD_GROUND_CENTER_Z]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
-      >
-        <planeGeometry args={[SIDEWALK_WIDTH, WORLD_GROUND_LENGTH]} />
-        <meshStandardMaterial color="#AAA79F" roughness={1} />
+      <Block at={[0, -0.16, 14]} size={[115, 0.28, 42]} color="#e7bf8d" />
+      <Block at={[0, -0.12, -5.3]} size={[115, 0.24, 4.2]} color="#ba9681" />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.018, -82]}>
+        <planeGeometry args={[240, 164]} />
+        <shaderMaterial ref={ocean} uniforms={uniforms} vertexShader={WATER_VERTEX} fragmentShader={WATER_FRAGMENT} />
       </mesh>
-      <mesh
-        position={[ROAD_CENTER_X, -0.03, WORLD_GROUND_CENTER_Z]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
-      >
-        <planeGeometry args={[ROAD_WIDTH, WORLD_GROUND_LENGTH]} />
-        <meshStandardMaterial color="#777772" roughness={1} />
-      </mesh>
-      {SEGMENT_INDICES.map((index) => (
-        <group
-          key={`fallback-street-${index}`}
-          ref={(group) => {
-            segmentRefs.current[index] = group
-          }}
-          position={[0, 0, -12 - index * STREET_SEGMENT_LENGTH]}
-        >
-          <mesh           position={[9.35, 6, 0]}>
-            <boxGeometry args={[5.7, 12, STREET_SEGMENT_LENGTH]} />
-            <meshStandardMaterial color="#D5C8B7" roughness={1} />
-          </mesh>
-          <mesh           position={[-15.2, 6, 0]}>
-            <boxGeometry args={[5.7, 12, STREET_SEGMENT_LENGTH]} />
-            <meshStandardMaterial color="#D0C6B8" roughness={1} />
-          </mesh>
-        </group>
+      {[[-5.3, 0.22, -1], [-6.7, 0.21, -2.4], [6.2, 0.16, -3.1]].map(([x, y, z], i) => (
+        <mesh key={x} position={[x, y, z]} scale={[1.3, 0.42, 0.82]} rotation={[0, i * 0.8, 0]}>
+          <icosahedronGeometry args={[0.61 + i * 0.14, 1]} />
+          <meshStandardMaterial color={i === 2 ? "#967b78" : "#a28a81"} roughness={1} />
+        </mesh>
       ))}
-      {DISTANT_BUILDING_INDICES.map((index) => (
-        <group
-          key={`fallback-distant-${index}`}
-          ref={(group) => {
-            distantRefs.current[index] = group
-          }}
-          position={[0, 0, -30 - index * DISTANT_BUILDING_SPACING]}
-        >
-          <DistantBuilding index={index} />
+      {[[-4.5, -2.7], [3.6, -1.8], [-3.6, 0.9], [7.1, 0.8]].map(([x, z]) => (
+        <group key={x} position={[x, 0, z]}>
+          {[-0.2, -0.08, 0.06, 0.18].map((tip, i) => (
+            <Rail key={tip} from={[0, 0, 0]} to={[tip, 0.31 + (i % 3) * 0.13, -0.1 + tip]} radius={0.013} color="#8d8953" />
+          ))}
         </group>
       ))}
     </>
   )
 }
 
-/** Replaces the park with a warm, moving city sidewalk and recycles its street scenery. */
-export function World({ speed }: WorldProps): JSX.Element {
-  const segmentRefs = useRef<Array<Group | null>>([])
-  const distantRefs = useRef<Array<Group | null>>([])
-  const loadedAssetsRef = useRef<StreetAssets | null>(null)
-  const [assets, setAssets] = useState<StreetAssets | null>(null)
-  const [assetFailure, setAssetFailure] = useState<string | null>(null)
-  const { gl } = useThree()
-
-  useEffect(() => {
-    let active = true
-    const loadAssets = async (): Promise<void> => {
-      const results = await Promise.allSettled([
-        loadStreetAsset("pavement_02_diff_1k.webp", () =>
-          new TextureLoader().loadAsync(PAVEMENT_URL),
-        ),
-        loadStreetAsset("asphalt_06_diff_1k.webp", () =>
-          new TextureLoader().loadAsync(ASPHALT_URL),
-        ),
-        loadStreetAsset("concrete_floor_01_diff_1k.webp", () =>
-          new TextureLoader().loadAsync(CURB_URL),
-        ),
-        loadStreetAsset("kenney-light-curved.glb", () =>
-          new GLTFLoader().loadAsync(STREET_LAMP_URL),
-        ),
-      ])
-      const [
-        pavementResult,
-        asphaltResult,
-        curbResult,
-        lampResult,
-      ] = results
-
-      const releaseLoadedResults = (): void => {
-        if (pavementResult.status === "fulfilled") pavementResult.value.dispose()
-        if (asphaltResult.status === "fulfilled") asphaltResult.value.dispose()
-        if (curbResult.status === "fulfilled") curbResult.value.dispose()
-        if (lampResult.status === "fulfilled") disposeScene(lampResult.value.scene)
-      }
-
-      if (!active) {
-        releaseLoadedResults()
-        return
-      }
-
-      if (
-        pavementResult.status !== "fulfilled" ||
-        asphaltResult.status !== "fulfilled" ||
-        curbResult.status !== "fulfilled" ||
-        lampResult.status !== "fulfilled"
-      ) {
-        const failed = results.find((result) => result.status === "rejected")
-        const reason =
-          failed?.status === "rejected"
-            ? failed.reason
-            : new Error("A street-scene asset could not be loaded.")
-        setAssetFailure(reportAssetFailure(reason))
-        releaseLoadedResults()
-        return
-      }
-
-      const pavement = configureTexture(pavementResult.value, 3, 110)
-      const asphalt = configureTexture(asphaltResult.value, 4, 110)
-      const curb = configureTexture(curbResult.value, 1, 110)
-      const wall = configureTexture(curbResult.value.clone(), 1, 1)
-
-      const loadedAssets: StreetAssets = {
-        pavement,
-        asphalt,
-        curb,
-        wall,
-        streetLamp: lampResult.value,
-      }
-      loadedAssetsRef.current = loadedAssets
-      setAssets(loadedAssets)
-    }
-
-    void loadAssets().catch((reason: unknown) => {
-      if (!active) return
-      setAssetFailure(reportAssetFailure(reason, HDRI_URL))
-    })
-
-    return () => {
-      active = false
-      const loadedAssets = loadedAssetsRef.current
-      if (loadedAssets) {
-        disposeStreetAssets(loadedAssets)
-        loadedAssetsRef.current = null
-      }
-    }
-  }, [gl])
-
-  useEffect(() => {
-    if (!assetFailure) return
-    const loadedAssets = loadedAssetsRef.current
-    if (!loadedAssets) return
-    disposeStreetAssets(loadedAssets)
-    loadedAssetsRef.current = null
-    setAssets(null)
-  }, [assetFailure])
-
-  useFrame((_, rawDelta) => {
-    const movementSpeed = speed.current
-    if (movementSpeed <= 0 || assetFailure) return
-    const delta = Math.min(rawDelta, MAX_FRAME_DELTA_SECONDS)
-
-    if (assets) {
-      assets.pavement.offset.y =
-        (assets.pavement.offset.y + movementSpeed * delta * PAVEMENT_SCROLL_SCALE) % 1
-      assets.asphalt.offset.y =
-        (assets.asphalt.offset.y + movementSpeed * delta * ROAD_SCROLL_SCALE) % 1
-      assets.curb.offset.y =
-        (assets.curb.offset.y + movementSpeed * delta * GROUND_SCROLL_SCALE) % 1
-    }
-
-    for (const group of segmentRefs.current) {
-      if (!group) continue
-      group.position.z += movementSpeed * delta
-      if (group.position.z > STREET_RECYCLE_Z) {
-        group.position.z -= STREET_RECYCLE_DISTANCE
-      }
-    }
-    for (const group of distantRefs.current) {
-      if (!group) continue
-      group.position.z += movementSpeed * delta * DISTANT_BUILDING_PARALLAX
-      if (group.position.z > STREET_RECYCLE_Z) {
-        group.position.z -= DISTANT_BUILDING_RECYCLE_DISTANCE
-      }
-    }
-  })
-
-  if (!assets || assetFailure) {
-    return (
-      <>
-        <hemisphereLight args={["#FFF0D7", "#857968", 1.8]} />
-        <directionalLight
-          castShadow
-          position={[4, 22, 3]}
-          intensity={2.2}
-          color="#FFE0AE"
-          shadow-mapSize={[1024, 1024]}
-          shadow-camera-far={75}
-          shadow-camera-left={-24}
-          shadow-camera-right={24}
-          shadow-camera-top={22}
-          shadow-camera-bottom={-22}
-          shadow-radius={4}
-        />
-        <mesh
-          position={[0, -0.12, WORLD_GROUND_CENTER_Z]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          receiveShadow
-        >
-          <planeGeometry args={[80, WORLD_GROUND_LENGTH]} />
-          <meshStandardMaterial color="#A99C87" roughness={1} />
+function Tree({ x, z, variant }: { readonly x: number; readonly z: number; readonly variant: number }): JSX.Element {
+  const height = 2.8 + (variant % 3) * 0.62
+  const colors = ["#437d56", "#648b51", "#6b9b67", "#376c53"]
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position={[0, height * 0.39, 0]}>
+        <cylinderGeometry args={[0.085, 0.18, height * 0.78, 8]} />
+        <meshStandardMaterial color="#755d4b" />
+      </mesh>
+      {[-0.65, 0.05, 0.77].map((branch, i) => (
+        <mesh key={branch} position={[branch, height + (i === 1 ? 0.43 : 0), (i - 1) * 0.36]} scale={[1.12, 0.93 + i * 0.13, 1.0]}>
+          <icosahedronGeometry args={[1.13, 2]} />
+          <meshStandardMaterial color={colors[(i + variant) % colors.length]} roughness={0.93} flatShading />
         </mesh>
-        <FallbackStreet
-          segmentRefs={segmentRefs}
-          distantRefs={distantRefs}
-        />
-      </>
-    )
-  }
+      ))}
+    </group>
+  )
+}
 
+function Bench({ x, z }: { readonly x: number; readonly z: number }): JSX.Element {
+  return (
+    <group position={[x, 0, z]}>
+      <Block at={[0, 0.42, 0]} size={[1.25, 0.1, 0.4]} color="#a87851" />
+      <Block at={[0, 0.72, -0.17]} size={[1.23, 0.26, 0.08]} color="#bc8d60" />
+      {[-0.46, 0.46].map((side) => <Block key={side} at={[side, 0.21, 0]} size={[0.09, 0.42, 0.33]} color="#41504a" />)}
+    </group>
+  )
+}
+
+const SEGMENT_LENGTH = 13
+const TRAIL_SEGMENTS = 7
+
+function ParkSegment({ variant }: { readonly variant: number }): JSX.Element {
   return (
     <>
-      <color attach="background" args={["#E7D7C2"]} />
-      <fog attach="fog" args={[new Color("#E7D7C2"), 52, 185]} />
-      <hemisphereLight args={["#FFF0D7", "#82745E", 1.55]} />
-      <directionalLight
-        castShadow
-        position={[4, 22, 3]}
-        intensity={2.2}
-        color="#FFE0AE"
-        shadow-mapSize={[1024, 1024]}
-        shadow-camera-far={75}
-        shadow-camera-left={-24}
-        shadow-camera-right={24}
-        shadow-camera-top={22}
-        shadow-camera-bottom={-22}
-        shadow-radius={4}
-      />
-      <mesh
-        position={[0, -0.12, WORLD_GROUND_CENTER_Z]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
-      >
-        <planeGeometry args={[80, WORLD_GROUND_LENGTH]} />
-        <meshStandardMaterial color="#A99C87" roughness={1} />
-      </mesh>
-      <mesh
-        position={[SIDEWALK_CENTER_X, 0, WORLD_GROUND_CENTER_Z]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
-      >
-        <planeGeometry args={[SIDEWALK_WIDTH, WORLD_GROUND_LENGTH]} />
-        <meshStandardMaterial map={assets.pavement} roughness={0.94} />
-      </mesh>
-      <mesh
-        position={[ROAD_CENTER_X, -0.03, WORLD_GROUND_CENTER_Z]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
-      >
-        <planeGeometry args={[ROAD_WIDTH, WORLD_GROUND_LENGTH]} />
-        <meshStandardMaterial map={assets.asphalt} roughness={0.98} />
-      </mesh>
-      <mesh
-        position={[CURB_CENTER_X, 0.04, WORLD_GROUND_CENTER_Z]}
-        receiveShadow
-      >
-        <boxGeometry args={[0.32, 0.14, WORLD_GROUND_LENGTH]} />
-        <meshStandardMaterial map={assets.curb} roughness={0.95} />
-      </mesh>
-      <mesh
-        position={[SIDEWALK_CENTER_X, 0.012, WORLD_GROUND_CENTER_Z]}
-        rotation={[-Math.PI / 2, 0, 0]}
-      >
-        <planeGeometry args={[SIDEWALK_WIDTH, WORLD_GROUND_LENGTH]} />
-        <meshStandardMaterial color="#E4D4BA" roughness={1} transparent opacity={0.16} />
-      </mesh>
-      {SEGMENT_INDICES.map((index) => (
-        <group
-          key={`street-segment-${index}`}
-          ref={(group) => {
-            segmentRefs.current[index] = group
-          }}
-          position={[0, 0, -12 - index * STREET_SEGMENT_LENGTH]}
-        >
-          <StreetSegment index={index} assets={assets} />
+      <Block at={[0, -0.043, -SEGMENT_LENGTH / 2]} size={[2.75, 0.08, SEGMENT_LENGTH]} color="#dac7a4" />
+      {[-1.45, 1.45].map((x) => <Block key={x} at={[x, -0.06, -SEGMENT_LENGTH / 2]} size={[0.15, 0.1, SEGMENT_LENGTH]} color="#adab78" />)}
+      <Tree x={-3.1 - (variant % 3) * 0.45} z={-2.2} variant={variant} />
+      <Tree x={4.0} z={-7.2 - (variant % 2) * 2} variant={variant + 2} />
+      <Tree x={-6.6} z={-9.1} variant={variant + 1} />
+      {variant % 2 === 0 && <Bench x={2.45} z={-3.75} />}
+      {[0, 1, 2, 3, 4].map((i) => (
+        <mesh key={i} position={[(i % 2 ? -1 : 1) * (1.9 + i * 0.16), 0.12, -2.2 * i - 0.8]} scale={[0.36, 0.19, 0.35]}>
+          <icosahedronGeometry args={[1, 1]} />
+          <meshStandardMaterial color={i % 3 === 0 ? "#e1b980" : "#83a360"} flatShading />
+        </mesh>
+      ))}
+    </>
+  )
+}
+
+function TrackSegment({ variant }: { readonly variant: number }): JSX.Element {
+  return (
+    <>
+      <Block at={[1.55, -0.052, -SEGMENT_LENGTH / 2]} size={[7.3, 0.1, SEGMENT_LENGTH]} color="#ba5d4a" />
+      {[-2.01, -0.82, 0.37, 1.56, 2.75, 3.94, 5.13].map((x) => (
+        <Block key={x} at={[x, 0.004, -SEGMENT_LENGTH / 2]} size={[0.055, 0.009, SEGMENT_LENGTH]} color="#ffefe0" />
+      ))}
+      <Block at={[-2.85, -0.035, -SEGMENT_LENGTH / 2]} size={[1.15, 0.07, SEGMENT_LENGTH]} color="#6b8685" />
+      {variant % 3 === 0 && <Block at={[1.55, 0.009, -10]} size={[7.17, 0.009, 0.16]} color="#fff0e2" />}
+      {[0, 1, 2].map((i) => (
+        <Block key={i} at={[7.15 + i * 0.54, 0.13 + i * 0.23, -6.5]} size={[0.63, 0.28 + i * 0.46, 11.5]} color={i % 2 ? "#60838f" : "#87a0a4"} />
+      ))}
+      {variant % 2 === 0 && (
+        <>
+          <Rail from={[-5.75, 0, -7]} to={[-5.75, 5.7, -7]} radius={0.075} color="#536676" />
+          <Block at={[-5.75, 5.62, -7]} size={[0.9, 0.24, 0.2]} color="#dae5e6" metal={0.33} />
+        </>
+      )}
+      {variant % 3 === 1 && <Tree x={10.3} z={-6.5} variant={variant} />}
+    </>
+  )
+}
+
+function MovingGround({ track }: { readonly track: boolean }): JSX.Element {
+  const groups = useRef<Group[]>([])
+  useFrame(() => {
+    const { motion } = readReplay()
+    const period = TRAIL_SEGMENTS * SEGMENT_LENGTH
+    groups.current.forEach((segment, i) => {
+      const z = (motion.stroll + (TRAIL_SEGMENTS - i) * SEGMENT_LENGTH - 4) % period
+      segment.position.z = z > 13 ? z - period : z
+    })
+  })
+  return (
+    <>
+      <Block at={[0, -0.24, -33]} size={[110, 0.43, 144]} color={track ? "#67895b" : "#92ad70"} />
+      {Array.from({ length: TRAIL_SEGMENTS }, (_, i) => (
+        <group key={i} position={[0, 0, -i * SEGMENT_LENGTH]} ref={(group) => { if (group) groups.current[i] = group }}>
+          {track ? <TrackSegment variant={i} /> : <ParkSegment variant={i} />}
         </group>
       ))}
-      {DISTANT_BUILDING_INDICES.map((index) => (
-        <group
-          key={`distant-building-${index}`}
-          ref={(group) => {
-            distantRefs.current[index] = group
-          }}
-          position={[0, 0, -30 - index * DISTANT_BUILDING_SPACING]}
-        >
-          <DistantBuilding index={index} />
+    </>
+  )
+}
+
+function HousePlant({ x, z }: { readonly x: number; readonly z: number }): JSX.Element {
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position={[0, 0.16, 0]}>
+        <cylinderGeometry args={[0.24, 0.18, 0.32, 14]} />
+        <meshStandardMaterial color="#b97751" />
+      </mesh>
+      {[-0.38, -0.19, 0.03, 0.22, 0.38].map((offset, i) => (
+        <mesh key={offset} position={[offset, 0.58 + (i % 3) * 0.15, 0.06 * i - 0.2]} rotation={[0.1, i * 0.5, -offset * 2]} scale={[0.15, 0.37, 0.06]}>
+          <sphereGeometry args={[1, 10, 8]} />
+          <meshStandardMaterial color={i % 2 ? "#648765" : "#386955"} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+function LivingRoom(): JSX.Element {
+  return (
+    <>
+      <Block at={[0, -0.105, -0.65]} size={[10, 0.2, 10]} color="#c8a681" />
+      {Array.from({ length: 15 }, (_, i) => (
+        <Block key={i} at={[i * 0.54 - 4.05, -0.002, -0.65]} size={[0.013, 0.005, 10]} color="#ae8e72" />
+      ))}
+      <Block at={[0, 1.8, 2.22]} size={[9.3, 3.6, 0.17]} color="#e7d8c5" />
+      <Block at={[-4.48, 1.8, -1.65]} size={[0.17, 3.6, 7.8]} color="#eadeca" />
+      <Block at={[0, 1.8, -4.82]} size={[9.3, 3.6, 0.16]} color="#ddd2be" />
+      <Block at={[0, 3.62, -1.29]} size={[9.3, 0.15, 7.2]} color="#f0e6d5" />
+      <Block at={[0, 0.09, -4.72]} size={[9.1, 0.15, 0.045]} color="#eee3d0" />
+      <Block at={[0.1, 0.007, -0.82]} size={[3.25, 0.025, 2.25]} color="#b39b8d" />
+      {[-1.51, 1.51].map((x) => <Block key={x} at={[x, 0.022, -0.82]} size={[0.035, 0.005, 2.12]} color="#e2c8ad" />)}
+      <Block at={[0, 0.24, 1.04]} size={[2.35, 0.39, 1.02]} color="#536f70" />
+      <Block at={[0, 0.64, 1.54]} size={[2.33, 1.04, 0.32]} color="#5a797a" />
+      {[-1.13, 1.13].map((x) => <Block key={x} at={[x, 0.52, 1.02]} size={[0.22, 0.42, 0.98]} color="#6e8a88" />)}
+      {[-0.66, 0, 0.66].map((x) => (
+        <Block key={x} at={[x, 0.447, 0.99]} size={[0.64, 0.11, 0.92]} color="#7b9691" />
+      ))}
+      <group position={[-0.75, 0.76, 1.28]} rotation={[-0.16, 0.12, 0.28]}>
+        <Block at={[0, 0, 0]} size={[0.45, 0.46, 0.17]} color="#d7a96f" />
+      </group>
+      <group position={[-2.73, 1.99, 2.119]}>
+        <Block at={[0, 0, 0]} size={[2.4, 1.65, 0.11]} color="#c3dce0" />
+        {[-1.17, 0, 1.17].map((x) => <Block key={x} at={[x, 0, -0.071]} size={[0.045, 1.68, 0.045]} color="#fff4dd" />)}
+        {[-0.83, 0, 0.83].map((y) => <Block key={y} at={[0, y, -0.072]} size={[2.42, 0.045, 0.045]} color="#fff4dd" />)}
+      </group>
+      <Block at={[1.99, 1.97, 2.11]} size={[1.03, 0.74, 0.09]} color="#b4886e" />
+      <Block at={[1.99, 1.97, 2.06]} size={[0.92, 0.63, 0.029]} color="#e9c390" />
+      <Block at={[2.19, 1.97, 2.036]} size={[0.32, 0.33, 0.03]} color="#8caca6" />
+      <HousePlant x={1.96} z={1.37} />
+      <HousePlant x={-3.55} z={0.83} />
+      <Block at={[-2.94, 0.44, -1.74]} size={[1.69, 0.1, 0.72]} color="#8e6c58" />
+      {[-3.62, -2.26].map((x) => <Block key={x} at={[x, 0.21, -1.74]} size={[0.09, 0.43, 0.63]} color="#725b4f" />)}
+      <Block at={[0.35, 0.4, -4.33]} size={[2.17, 0.7, 0.65]} color="#9d765c" />
+      <Block at={[0.35, 0.79, -4.32]} size={[2.22, 0.09, 0.68]} color="#bd9070" />
+      {[-0.28, 0.98].map((x) => <Block key={x} at={[x, 0.45, -3.994]} size={[0.24, 0.032, 0.06]} color="#594a41" />)}
+      <Block at={[0.35, 1.96, -4.72]} size={[1.85, 0.99, 0.09]} color="#a67a61" />
+      <Block at={[0.35, 1.96, -4.66]} size={[1.72, 0.87, 0.04]} color="#ebcfaa" />
+      <Block at={[0.72, 2.03, -4.633]} size={[0.85, 0.38, 0.024]} color="#90aca1" />
+      <HousePlant x={-1.44} z={-4.13} />
+      <group position={[1.65, 0, -4.23]}>
+        <Rail from={[0, 0.05, 0]} to={[0, 1.46, 0]} radius={0.034} color="#675950" />
+        <mesh position={[0, 1.49, 0]}>
+          <cylinderGeometry args={[0.15, 0.25, 0.32, 18]} />
+          <meshStandardMaterial color="#f3dfb7" emissive="#775737" emissiveIntensity={0.22} />
+        </mesh>
+      </group>
+    </>
+  )
+}
+
+function Stairwell(): JSX.Element {
+  const railEnd = STAIR_START - (STAIR_COUNT + 1) * STAIR_DEPTH
+  return (
+    <>
+      <Block at={[0, -0.12, 2.7]} size={[6.7, 0.2, 6.8]} color="#aaa49b" />
+      <Block at={[0, STAIR_COUNT * STAIR_RISE - 0.28, railEnd - 2]} size={[3.36, 0.56, 4.1]} color="#c5c2b6" />
+      {Array.from({ length: STAIR_COUNT }, (_, i) => {
+        const tread = i + 1
+        const height = tread * STAIR_RISE
+        const z = STAIR_START - (tread + 0.5) * STAIR_DEPTH
+        return (
+          <group key={tread}>
+            <Block at={[0, height / 2, z]} size={[2.55, height, STAIR_DEPTH + 0.006]} color={tread % 2 ? "#c8c4b7" : "#d2cdc1"} />
+            <Block at={[0, height + 0.012, z + 0.154]} size={[2.56, 0.027, 0.067]} color="#807f78" />
+          </group>
+        )
+      })}
+      {[-1.26, 1.26].map((x) => (
+        <group key={x}>
+          <Rail from={[x, 0.93, 0.15]} to={[x, STAIR_COUNT * STAIR_RISE + 0.99, railEnd]} radius={0.047} color="#48666d" />
+          {[0, 2, 4, 6, 8].map((step) => {
+            const z = STAIR_START - (step + 0.45) * STAIR_DEPTH
+            return <Rail key={step} from={[x, step * STAIR_RISE, z]} to={[x, step * STAIR_RISE + 0.99, z]} color="#657f82" />
+          })}
         </group>
       ))}
-      <StreetAssetBoundary
-        onFailure={(error) => {
-          setAssetFailure(reportAssetFailure(error, HDRI_URL))
-        }}
-      >
-        <Suspense fallback={null}>
-          <Environment files={HDRI_URL} background />
-        </Suspense>
-      </StreetAssetBoundary>
+      <Block at={[-2.63, 2.45, -1.5]} size={[0.2, 4.9, 11]} color="#d5ded8" />
+      <Block at={[2.63, 0.39, -1.5]} size={[0.2, 0.76, 11]} color="#c0ccc6" />
+      {[-5.4, -2.8, -0.2, 2.4].map((z) => (
+        <Block key={z} at={[2.63, 2.2, z]} size={[0.19, 4.4, 0.15]} color="#d0dad5" />
+      ))}
+      <Block at={[2.62, 4.36, -1.5]} size={[0.22, 0.34, 11]} color="#d0dad5" />
+      <Block at={[-1.71, 2.98, -6.5]} size={[1.81, 2.55, 0.18]} color="#ced7d0" />
+      <Block at={[1.71, 2.98, -6.5]} size={[1.81, 2.55, 0.18]} color="#ced7d0" />
+      <Block at={[0, 2.82, -6.53]} size={[1.43, 2.22, 0.13]} color="#749491" />
+      <Block at={[0.18, 2.89, -6.437]} size={[0.18, 0.06, 0.04]} color="#e1e6dd" />
+      <Block at={[0, 2.4, 3.76]} size={[5.4, 4.8, 0.15]} color="#c6d4d0" />
+      <Block at={[-1.18, 1.43, 3.65]} size={[1.28, 2.71, 0.055]} color="#7a9696" />
+      <Block at={[0.94, 1.91, 3.65]} size={[1.31, 1.3, 0.06]} color="#dbe6e4" />
+      <Block at={[0.94, 1.91, 3.607]} size={[1.21, 1.20, 0.04]} color="#a3c4ce" />
+      <Block at={[0.94, 1.91, 3.58]} size={[0.035, 1.26, 0.04]} color="#e2e8e2" />
+      <HousePlant x={1.93} z={0.76} />
+    </>
+  )
+}
+
+export function World({ setting }: { readonly setting: SceneSetting }): JSX.Element {
+  const lighting = LIGHTING[setting]
+  return (
+    <>
+      <color attach="background" args={[lighting.sky]} />
+      <fogExp2 attach="fog" args={[lighting.sky, lighting.fog]} />
+      <hemisphereLight args={[lighting.horizon, "#706759", setting === "beach" ? 1.7 : 2.05]} />
+      <directionalLight color={lighting.key} intensity={2.3} position={[-5, 7, -5]} />
+      <directionalLight color="#dbe8f5" intensity={0.8} position={[4, 4, 5]} />
+      <Sky setting={setting} />
+      {setting === "beach" && <SunsetSea />}
+      {(setting === "park" || setting === "track") && <MovingGround key={setting} track={setting === "track"} />}
+      {setting === "stand-up" && <LivingRoom />}
+      {setting === "stairs" && <Stairwell />}
     </>
   )
 }

@@ -8,6 +8,7 @@ const NORMAL_ADVICE = {
     "Drink water and cool down gradually",
     "Stop and sit if you feel dizzy or your vision fades",
   ],
+  sitting: ["Stay seated while you recover"],
   lying: ["Resting", "Stand up slowly when you get up"],
 } as const satisfies Record<Activity, readonly string[]>
 
