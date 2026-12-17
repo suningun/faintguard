@@ -1,6 +1,6 @@
 # FaintGuard
 
-FaintGuard learns normal pulse patterns across participants and scores changes relative to each wearer's recent history. This repository contains the selected research model, its prepared inputs, training/testing notebooks and explanatory figures.
+FaintGuard learns normal pulse patterns across participants and scores changes relative to each wearer's recent history. This repository contains the selected research model, its prepared inputs, training/testing notebooks, explanatory figures and a web replay demo.
 
 The model identifies unusual pulse patterns. Its score is not a probability of fainting, and the results do not establish clinical faint prediction. Wristband firmware and Huawei Cloud integration are not implemented here.
 
@@ -26,6 +26,18 @@ On macOS/Linux, activate with `source .venv/bin/activate`; the remaining command
 The prepared feature data and saved model are included. No sibling project, original dataset download, cloud account or GPU is needed for these notebooks. A fresh clone can test the supplied model before retraining. Training saves `model/artifacts/trained.joblib`; testing uses that file when present, otherwise the supplied model. Generated reports and plots go into ignored `outputs/`.
 
 Training starts from prepared features; it does not repeat the full raw-dataset cleaning audit. The small included PPG example supports regeneration of the explanatory signal figures.
+
+## Run the web demo
+
+The existing browser demo lives in [web/](web/README.md). It uses bundled recordings and scripted alert timing and runs independently of the Python model. With Node.js 22.22 and npm:
+
+```sh
+cd web
+npm ci
+npm run dev
+```
+
+Use `npm run build` for a production build. The web app does not execute the Isolation Forest.
 
 ## What the model checks
 
@@ -55,5 +67,6 @@ Normal windows overlap and are not independent wearer alarms. The tilt evaluatio
 - [docs/results.md](docs/results.md): evaluation scope and interpretation.
 - [docs/data_sources.md](docs/data_sources.md): upstream attribution and source terms.
 - [tests](tests): participant separation, causal features, fixed fallback, refitting and result checks.
+- [web](web/README.md): React/Vite replay demo, source code and bundled visual assets.
 
 Run verification with `python -m unittest discover -s tests -v`. Load only trusted joblib files; they use Python's pickle mechanism.

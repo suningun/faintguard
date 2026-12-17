@@ -1,0 +1,164 @@
+.simulator-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.simulator-dashboard.presentation-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  margin: 0;
+  padding: 0.65rem clamp(0.45rem, 1.25vw, 1.25rem);
+  display: grid;
+  grid-template-columns: minmax(125px, 0.49fr) minmax(0, 1fr) minmax(0, 1.35fr);
+  grid-template-rows: auto minmax(0, 1fr) clamp(131px, 29dvh, 245px);
+  gap: clamp(0.33rem, 1.15vh, 0.85rem);
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.presentation-mode :is(.dashboard-header, .dashboard-cameras) {
+  grid-column: 1 / -1;
+}
+
+.presentation-mode .dashboard-header {
+  position: static;
+  margin: 0;
+  padding: 0 0 0.5rem;
+}
+
+.presentation-mode .dashboard-header > div {
+  max-width: none;
+}
+
+.presentation-mode .dashboard-controls {
+  display: none;
+}
+
+.presentation-mode .dashboard-cameras {
+  min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.33rem, 1.15vh, 0.85rem);
+}
+
+.presentation-mode .camera-card {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0.85rem;
+}
+
+.presentation-mode .camera-stage {
+  aspect-ratio: auto;
+  height: 100%;
+  border: 0;
+}
+
+.presentation-mode .dashboard-vitals {
+  display: contents;
+}
+
+.presentation-mode .dashboard-band,
+.presentation-mode .heart-rate-card,
+.presentation-mode .history-card {
+  min-height: 0;
+  padding: clamp(0.4rem, 1vw, 0.85rem);
+  overflow: hidden;
+}
+
+.presentation-mode .dashboard-band > div:first-child,
+.presentation-mode .heart-rate-card > div:first-child,
+.presentation-mode .history-card > div:first-child {
+  margin-bottom: 0.22rem;
+}
+
+.presentation-mode .dashboard-watch {
+  min-height: 0;
+  padding: 0;
+}
+
+.presentation-mode .dashboard-watch > div {
+  zoom: 0.51;
+}
+
+.presentation-mode .heart-rate-card .heart-rate-trend {
+  margin: 0.2rem 0;
+}
+
+.presentation-mode .heart-rate-waveform {
+  flex: 1;
+  min-height: 0;
+  height: 1px;
+}
+
+.presentation-mode .history-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.presentation-mode .history-card > div:nth-child(2) {
+  display: none;
+}
+
+.presentation-mode .history-plot {
+  flex: 1;
+}
+
+.presentation-mode .dashboard-status {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .simulator-dashboard.presentation-mode {
+    grid-template-columns: minmax(130px, 0.6fr) minmax(0, 1.4fr);
+  }
+
+  .presentation-mode .dashboard-history {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) and (orientation: portrait) {
+  .presentation-mode .dashboard-cameras {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+
+  .presentation-mode .camera-stage > div:first-child > span {
+    font-size: 0.66rem;
+  }
+}
+
+@media (max-height: 710px) {
+  .presentation-mode .dashboard-watch > div {
+    zoom: 0.42;
+  }
+}
+
+@media (max-width: 620px) {
+  .presentation-mode .dashboard-watch > div {
+    zoom: 0.39;
+  }
+}
+
+@media (max-height: 560px) {
+  .simulator-dashboard.presentation-mode {
+    grid-template-rows: auto minmax(0, 1fr) 105px;
+  }
+
+  .presentation-mode .dashboard-watch > div {
+    zoom: 0.29;
+  }
+
+  .presentation-mode .heart-rate-card > div:nth-child(2) span:first-of-type {
+    font-size: 1.4rem;
+  }
+
+  .presentation-mode .heart-rate-trend {
+    display: none;
+  }
+}
