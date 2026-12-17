@@ -35,11 +35,11 @@
     }
   },
   "files": {
-    "data/config.json": "e28a6952003d24e7380e75c9b039bbb386bec7436007aca4ca4b6396ef8ab701",
-    "data/examples/feature_example.json": "34ae71fc1ca460c77ae4331c7fbe5ca638d4babf8181a3334b2b61411e0503ab",
+    "data/config.json": "a218ca3a8fc0da60ef2087004c51cd299ebd34e5021f5388828d7b81e8b7830a",
+    "data/examples/feature_example.json": "7d157331b46c9ced74b22d6e9629ad566ebb0da363fc870300d8ff187afc6694",
     "data/examples/ppg_window.npz": "dbb676bc176e3ca59fd8726ba9a3f524545187c80769fcc684d17f914450b449",
     "data/examples/pulse_history.csv.gz": "939c51b973bdf04987b2a9f82d2627546bfc6c0e54d4b515afa8cad9a05d5973",
-    "data/reference_metrics.json": "538e0b00e2bff0b51b17dc747582f112eabf0fca5b387d01b1906e22bce58c59",
+    "data/reference_metrics.json": "be5df9c2bda64b7473bb2a0943aedbd2ff0d2e4aa8181b3a9c9be5a66bd1eb51",
     "data/test/features.npz": "755b3443aa8bf26111e7e58831b2c3f22eef5fd635cacdd7aff31f96231324ec",
     "data/test/metadata.csv.gz": "d7a569fa9e9fe5992e24393403dc7ee32a1692b4bfffc5176da13a3f77dc158e",
     "data/tilt/bins.csv.gz": "1d8a27be044e3a6940c00febf6a2184fd4ebf52049b3116b02f7dbedcb90f418",
