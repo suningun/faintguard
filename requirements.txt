@@ -1,0 +1,9 @@
+numpy
+scipy
+scikit-learn
+joblib
+matplotlib
+ipykernel
+jupyterlab
+nbclient
+neurokit2==0.3.0

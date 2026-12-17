@@ -1,0 +1,98 @@
+{
+  "checked_date": "2026-12-17",
+  "destination": "Cambodia",
+  "currency": "USD",
+  "prices": "Observed public supplier unit prices, not delivered checkout quotes",
+  "core_parts": [
+    {
+      "key": "c3",
+      "name": "Seeed Studio XIAO ESP32-C3",
+      "sku": "113991054",
+      "price": "4.90",
+      "supplier": "Seeed Studio",
+      "url": "https://www.seeedstudio.com/Seeed-XIAO-ESP32C3-p-5431.html",
+      "photo": "c3_photo.png",
+      "image_url": "https://files.seeedstudio.com/wiki/XIAO_WiFi/board-pic.png",
+      "detail": "1pcs, un-soldered option. 400KB SRAM, 4MB flash; Wi-Fi/BLE. Lowest-cost verified controller here; compact embedded implementation required."
+    },
+    {
+      "key": "ppg",
+      "name": "MAX30102 pulse sensor breakout",
+      "sku": "SMO1013",
+      "price": "1.30",
+      "supplier": "ElectroDragon",
+      "url": "https://www.electrodragon.com/product/max30102-pulse-oximeter-heart-rate-sensor-module/",
+      "photo": "ppg_photo.jpg",
+      "image_url": "https://www.electrodragon.com/wp-content/uploads/2019/06/MAX30102-pulse-oximeter-Heart-Rate-Sensor-Module-640x462.jpg",
+      "detail": "One complete MH-ET/MAX30102 module, not a bare IC. Red/IR PPG over I2C. Set the breakout bus pull-ups for 3.3V logic."
+    },
+    {
+      "key": "imu",
+      "name": "MPU-6050 6DOF breakout",
+      "sku": "SMO1020",
+      "price": "1.30",
+      "supplier": "ElectroDragon",
+      "url": "https://www.electrodragon.com/product/mpu-6050-three-axis-acceleration-gyroscope-6-dof-module/",
+      "photo": "imu_photo.jpg",
+      "image_url": "https://www.electrodragon.com/wp-content/uploads/2013/05/MPU-6050-Three-Axis-Acceleration-Gyroscope-6-DOF-Module-640x384.jpg",
+      "detail": "One assembled 3-axis accelerometer/gyroscope module. Use acceleration for movement context; share the I2C bus with PPG."
+    },
+    {
+      "key": "motor",
+      "name": "1027 round vibration motor, 5V",
+      "sku": "SCU1029",
+      "price": "0.80",
+      "supplier": "ElectroDragon",
+      "url": "https://www.electrodragon.com/product/mini-vibrating-motor/",
+      "photo": "motor_1027.jpg",
+      "image_url": "https://www.electrodragon.com/wp-content/uploads/2012/04/Mini-Vibrating-Vibration-Motor-Type-1207-01-640x502.jpg",
+      "detail": "Choose the 1027 variant: supplier SKU SCU1029, diameter 10 x 2.7mm. Listing specifies 5V for this version. Do not connect directly to GPIO."
+    },
+    {
+      "key": "driver",
+      "name": "DRV8833 motor-driver breakout",
+      "sku": "SDR1102",
+      "price": "1.00",
+      "supplier": "ElectroDragon",
+      "url": "https://www.electrodragon.com/product/drv8833-dual-h-bridge-dc-motor-stepper-drive-board/",
+      "photo": "driver_photo.jpg",
+      "image_url": "https://www.electrodragon.com/wp-content/uploads/2019/10/DRV8833-Dual-H-Bridge-DC-Motor-Stepper-Drive-Board-01-640x444.jpg",
+      "detail": "One board. Use one H-bridge to switch the motor from the USB 5V rail. The microcontroller controls the driver inputs; all grounds are shared."
+    }
+  ],
+  "alternatives_and_assembly": [
+    {
+      "key": "s3",
+      "name": "Seeed Studio XIAO ESP32-S3",
+      "sku": "113991114",
+      "price": "7.49",
+      "supplier": "Seeed Studio",
+      "url": "https://www.seeedstudio.com/XIAO-ESP32S3-p-5627.html",
+      "photo": "s3_photo.jpg",
+      "image_url": "https://files.seeedstudio.com/wiki/SeeedStudio-XIAO-ESP32S3/img/xiaoesp32s3.jpg",
+      "detail": "Alternative controller, not an additional board. 1pcs, un-soldered. 8MB PSRAM and 8MB flash provide more headroom for signal processing. My preferred controller for the planned on-device version; firmware still needs validation."
+    },
+    {
+      "key": "wires",
+      "name": "24AWG soldering-wire kit, 5/8/10cm",
+      "sku": "PCA1080",
+      "price": "1.30",
+      "supplier": "ElectroDragon",
+      "url": "https://www.electrodragon.com/product/24awg-common-used-wires-kit-5810cm/",
+      "photo": "wirekit_photo.jpg",
+      "image_url": "https://www.electrodragon.com/wp-content/uploads/2016/02/24AWG-Common-Used-Wires-Kit-5-8-10-CM-01.jpg",
+      "detail": "One kit for direct soldered connections. This is the lowest-cost assembly approach in this shortlist, assuming you already have a soldering iron and solder."
+    }
+  ],
+  "core_total_usd": "9.30",
+  "c3_with_wire_kit_usd": "10.60",
+  "s3_with_wire_kit_usd": "13.19",
+  "exclusions": [
+    "Cambodian shipping/duties",
+    "USB-C data cable and existing USB 5V source",
+    "soldering tools and solder",
+    "mounting tape/insulation",
+    "battery and enclosure"
+  ],
+  "research_limit": "Browser connection unavailable; primary product pages and public product data used. AliExpress/Taobao variant-level Cambodian checkout prices not verified. No claim of global minimum or tested firmware compatibility."
+}
