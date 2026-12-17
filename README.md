@@ -1,66 +1,59 @@
 # FaintGuard
 
-FaintGuard is a browser-based wearable demo that replays recorded heartbeats alongside a character animation, watch display, and rolling heart-rate chart.
+FaintGuard learns normal pulse patterns across participants and scores changes relative to each wearer's recent history. This repository contains the selected research model, its prepared inputs, training/testing notebooks and explanatory figures.
 
-The app runs locally in the browser and does not require a backend. It is a demonstration, not a medical device or a substitute for professional advice.
+The model identifies unusual pulse patterns. Its score is not a probability of fainting, and the results do not establish clinical faint prediction. Wristband firmware and Huawei Cloud integration are not implemented here.
 
-## Features
+## Run the notebooks
 
-- **Faint** replays two candidate events from the tilt-test recordings. Choose **Standing up quickly** to see the wearer get dizzy and lower themself to a rug after the watch warning, or **Walking up stairs alone** to see them stop, grab the rail, and sit on a step. Each clip contains 15 seconds of lead-in, the flagged interval, and 15 seconds of recovery.
-- **No faint** pairs a sunset shore, park trail, and running track with three looping [WildPPG](https://siplab.org/projects/WildPPG) excerpts. The clips were selected using accelerometer intensity and cadence. The activity labels describe the demo poses.
-- Both camera views, the band display, and heart rate fit on one screen in fullscreen. Press Esc to exit.
-- The ECG-derived heart rate and schematic pulse follow the same timeline as the animation. The rolling chart shades flagged intervals as they play.
+Python **3.13** is the tested version. From the repository root:
 
-## Get started
-
-Requirements: Node.js and npm.
-
-```sh
-npm ci
-npm run dev
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-lock.txt
+python -m pip install -e . --no-deps
+python -m ipykernel install --sys-prefix --name faintguard-model --display-name "FaintGuard"
+python -m jupyterlab
 ```
 
-Open the local URL printed by Vite.
+On macOS/Linux, activate with `source .venv/bin/activate`; the remaining commands are the same. Select the **FaintGuard** kernel.
 
-## Replay data
+1. Open [model/train.ipynb](model/train.ipynb) to refit the selected personal-feature forest. Its fallback is retained as part of the supplied model. Calibration uses normal validation participants only.
+2. Open [model/test.ipynb](model/test.ipynb) to score normal and HR-related tilt inputs with a fixed model.
+3. Open [model/visualize.ipynb](model/visualize.ipynb) to inspect signal processing, the eight features, score margins, an isolation-tree path and personalization.
 
-The small `src/sim/recordings.json` asset ships with the demo. Its source metadata identifies the recorded windows. A four-second bridge eases the pulse cadence between clips and at loop boundaries. The tilt flags mark sustained changes detected in the recordings. The demo places the band warning five seconds before each flag to show how the wearer can respond. The WildPPG clips were screened using chest ECG and the same sustained heart-rate rule.
+The prepared feature data and saved model are included. No sibling project, original dataset download, cloud account or GPU is needed for these notebooks. A fresh clone can test the supplied model before retraining. Training saves `model/artifacts/trained.joblib`; testing uses that file when present, otherwise the supplied model. Generated reports and plots go into ignored `outputs/`.
 
-To rebuild the asset, run `python scripts/build_replays.py` from `faintguard` with NumPy and SciPy installed. The script reads the original tilt CSVs in `../faint_alert/data/tilt-data` and the WildPPG MAT files in `data/WildPPG/data`. It converts the selected WildPPG ECG and baseline excerpts to temporary timestamped CSVs before screening them.
+Training starts from prepared features; it does not repeat the full raw-dataset cleaning audit. The small included PPG example supports regeneration of the explanatory signal figures.
 
-## Project commands
+## What the model checks
 
-| Command | Description |
+- A rolling **30s window**, checked every **5s**, contains six quality-passed five-second pulse-rate medians.
+- Eight personal features describe current level, 30s changes and 60/120s changes. Each participant contributes features relative to their own past history; one shared forest learns these patterns.
+- During use, the recent same-movement reference changes while forest weights and thresholds stay fixed. Only low movement currently has enough data for the personal-feature forest.
+- Missing history or unsupported contexts use the bundled frozen fallback, which has eleven inputs. Invalid current signal stays unknown.
+- The decision is `anomaly score > applicable validation threshold`. An additional 30% pulse-drop gate has been discussed but is **not implemented or evaluated** in this package.
+
+## Results
+
+| Measure | Selected model |
 | --- | --- |
-| `npm run dev` | Start the Vite development server. |
-| `npm run build` | Type-check the project and create a production build in `dist/`. |
-| `npm run lint` | Run Oxlint. |
-| `npm run preview` | Preview the production build locally. |
+| Presumed-normal test windows flagged | 12 / 1,683 scorable (0.71%) |
+| Normal PPG coverage | 1,683 / 31,662 attempts (5.32%) |
+| HR-related tilt markers flagged at -5s | 7 / 12 |
+| HR-related tilt markers flagged at -10s | 6 / 12; 11 scorable |
+| Marker-negative tilt controls flagged | 28 / 1,257; 1,256 scorable |
 
-## Frontend architecture
+Normal windows overlap and are not independent wearer alarms. The tilt evaluation is retrospective, uses ECG-derived features with low motion assumed, and targets provisional HR-related markers rather than verified faint onsets. Nineteen reserved pressure-only positives are excluded. Just 70 normal-test windows use the personal-feature forest; the fallback handles the remaining scorable windows. Coverage and personal-history support remain substantial limitations.
 
-### Stack
+## Repository guide
 
-- **React 19 and TypeScript** provide the component UI and typed simulation data.
-- **Vite** runs the development server and production build; **Oxlint** checks the source.
-- **React Router** uses hash routing, with `/` redirecting to `#/simulator`.
-- **Tailwind CSS** styles the interface; **Zustand** holds the live simulator state.
-- **Recharts** renders the rolling graph. **Three.js** and React Three Fiber power the 3D camera scenes.
-- **Lucide React** supplies the interface icons.
+- [src/faintguard](src/faintguard): data loading, pulse processing, causal references, model fitting/scoring, tilt replay and plots.
+- [data](data): prepared matrices, all attempted-check metadata, fixed evaluation membership, example data and provenance hashes.
+- [docs/features.md](docs/features.md): exact feature definitions and time intervals.
+- [docs/results.md](docs/results.md): evaluation scope and interpretation.
+- [docs/data_sources.md](docs/data_sources.md): upstream attribution and source terms.
+- [tests](tests): participant separation, causal features, fixed fallback, refitting and result checks.
 
-### Data flow
-
-1. [src/views/Simulator.tsx](./src/views/Simulator.tsx) selects a replay track and composes the watch, vital-sign, status, and chart cards.
-2. [src/sim/replay.ts](./src/sim/replay.ts) derives rate and pulse timing from recorded ECG beats. It also maps the event windows onto the wearable status and scene animation.
-3. [src/store/useSimulatorStore.ts](./src/store/useSimulatorStore.ts) owns the replay clock. The graph and cards read published samples, and both camera scenes and the pulse animation sample the same clock per frame.
-4. Each camera lazy-loads the 3D scene and uses the 2D canvas view if WebGL is unavailable. The scenery and outfits are built from procedural geometry. Both renderers use the movement and pose timing in [src/sim/sceneMotion.ts](./src/sim/sceneMotion.ts).
-
-### Source map
-
-- [src/main.tsx](./src/main.tsx) — mounts the React application and global styles.
-- [src/App.tsx](./src/App.tsx) — defines the hash routes and simulator redirect.
-- [src/lib/](./src/lib/) — shared types, vital calculations, advice, and utilities.
-- [src/store/](./src/store/) — Zustand state and safe browser-storage helpers.
-- [src/components/](./src/components/) — reusable simulator cards, watch display, chart, and 2D camera fallback.
-- [src/components/scene/](./src/components/scene/) — 3D character, camera rig, environments, and scene wrapper.
-# faintguard
+Run verification with `python -m unittest discover -s tests -v`. Load only trusted joblib files; they use Python's pickle mechanism.

@@ -1,0 +1,40 @@
+{
+  "selection": "First history-ready low-movement normal training window; no model-score selection",
+  "source_file": "recordings/galaxyppg/P02.npz",
+  "participant": "galaxyppg:P02",
+  "window_start": 420.0,
+  "window_end": 450.0,
+  "sample_rate_hz": 25.0,
+  "source_npz_sha256": "7f0e41ffc41cfe9d5bab81d99297cbfc656c2ef6b73dfd33be456197f9ea593d",
+  "rates_bpm": [
+    71.25890671774071,
+    83.10265217953574,
+    80.81225218324546,
+    76.72496075116712,
+    78.63695819144355,
+    71.21664470860244
+  ],
+  "reference": {
+    "history_bins": 30,
+    "history_confidence": 0.5555555555555556,
+    "anchor_bpm": 77.77705007695468,
+    "scale_bpm": 4.394538552554384,
+    "lag60_bins": 2,
+    "lag120_bins": 2,
+    "lag60_bpm": 76.77657393797564,
+    "lag120_bpm": 76.7765616196566,
+    "reason": ""
+  },
+  "features": {
+    "recent_current_level_z": -0.6485888319889564,
+    "recent_net_change_z": -0.5129043633728215,
+    "recent_sustained_drop_z": 0.25684552869178223,
+    "recent_relative_drop_30s": 0.02920387711444648,
+    "change_60s_personal_z": -0.42092530668036665,
+    "change_120s_personal_z": -0.4209225035830927,
+    "relative_drop_60s": 0.024092928260213815,
+    "relative_drop_120s": 0.024092771682028932
+  },
+  "verification": "Recomputed eight features match saved training row; displayed pulse-bin rates match cached extraction",
+  "note": "Selected clean educational example, not representative coverage or a faint event. No ECG used."
+}

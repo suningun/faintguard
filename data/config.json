@@ -1,0 +1,133 @@
+{
+  "window_seconds": 30,
+  "stride_seconds": 5,
+  "features": [
+    "recent_current_level_z",
+    "recent_net_change_z",
+    "recent_sustained_drop_z",
+    "recent_relative_drop_30s",
+    "change_60s_personal_z",
+    "change_120s_personal_z",
+    "relative_drop_60s",
+    "relative_drop_120s"
+  ],
+  "history": {
+    "history_seconds": 300,
+    "exclude_current_seconds": 30,
+    "minimum_history_bins": 12,
+    "scale_floor_bpm": 2.0,
+    "lag_reference_seconds": 10,
+    "lag_minimum_bins": 2,
+    "lags": [
+      60,
+      120
+    ],
+    "confidence_is_metadata_only": true,
+    "missing_history": "Use the bundled frozen fallback; unknown current signal remains unknown"
+  },
+  "training": {
+    "n_estimators": 128,
+    "max_samples": 256,
+    "random_state": 42,
+    "minimum_context_train": 128,
+    "minimum_context_validation": 30,
+    "validation_quantile": 0.99
+  },
+  "development_sources": [
+    "036-1949.csv",
+    "067-1952.csv",
+    "017-1980.csv",
+    "108-1956.csv",
+    "092-1943.csv",
+    "124-1991.csv",
+    "114-1963.csv",
+    "010-1949.csv",
+    "015-1956.csv",
+    "023-1948.csv",
+    "097-1977.csv",
+    "046-1976.csv",
+    "074-1946.csv",
+    "090-1960.csv",
+    "005-1940.csv",
+    "008-1973.csv",
+    "009-1952.csv",
+    "013-1975.csv",
+    "113-1944.csv",
+    "112-1951.csv",
+    "051-1961.csv",
+    "042-1958.csv",
+    "069-1946.csv",
+    "094-1995.csv",
+    "021-1946.csv",
+    "032-1936.csv",
+    "061-1952.csv",
+    "064-1960.csv",
+    "039-1955.csv",
+    "014-1940.csv",
+    "085-1949.csv",
+    "018-2000.csv",
+    "110-1948.csv",
+    "095-1953.csv"
+  ],
+  "final_sources": [
+    "120-1954.csv",
+    "056-1992.csv",
+    "047-1964.csv",
+    "122-1962.csv",
+    "037-1958.csv",
+    "038-1955.csv",
+    "071-1951.csv",
+    "060-1987.csv",
+    "006-1948.csv",
+    "040-1954.csv",
+    "029-1970.csv",
+    "080-1948.csv",
+    "034-1991.csv",
+    "059-1949.csv",
+    "111-1975.csv",
+    "031-1953.csv",
+    "078-1968.csv",
+    "119-1989.csv",
+    "055-1943.csv",
+    "030-1948.csv",
+    "088-1948.csv",
+    "083-1941.csv",
+    "123-1943.csv"
+  ],
+  "quality": {
+    "gate": "balanced",
+    "veto": true
+  },
+  "motion": {
+    "low_threshold_g": 0.04178397525853701,
+    "high_threshold_g": 0.27328102032374374,
+    "units": "g",
+    "input": "5-second RMS gravity-removed acceleration",
+    "source": "training_participants_only",
+    "thresholds_are_activity_intensity_not_medical_limits": true,
+    "config": {
+      "bin_seconds": 5,
+      "recovery_seconds": 120,
+      "recovery_phase_seconds": [
+        30,
+        60
+      ],
+      "minimum_motion_coverage": 0.9,
+      "motion_quantiles": [
+        0.4,
+        0.8
+      ],
+      "prior_seconds": 900,
+      "mature_seconds": 300,
+      "adaptation_tau_seconds": 3600,
+      "scale_floor_bpm": 5,
+      "initial_scale_floor_bpm": 10,
+      "update_deviation_limit": 2.5,
+      "freeze_deviation_limit": 3,
+      "update_delta_limit_bpm": 10,
+      "baseline_bound_prior_scales": 2,
+      "note": "Experimental engineering defaults; not clinical thresholds"
+    }
+  },
+  "extra_drop_gate_enabled": false
+}

@@ -1,0 +1,164 @@
+{
+  "normal_test": {
+    "attempted": 31662,
+    "scorable": 1683,
+    "coverage": 0.053155201819215465,
+    "flagged": 12,
+    "flag_fraction_scorable": 0.0071301247771836,
+    "personal_history": 70,
+    "fallback": 1613,
+    "by_context": {
+      "high": {
+        "attempted": 1574,
+        "scorable": 15,
+        "flagged": 0,
+        "personal_history": 0
+      },
+      "low": {
+        "attempted": 1298,
+        "scorable": 160,
+        "flagged": 0,
+        "personal_history": 70
+      },
+      "moderate": {
+        "attempted": 5171,
+        "scorable": 47,
+        "flagged": 0,
+        "personal_history": 0
+      },
+      "recovery_early": {
+        "attempted": 498,
+        "scorable": 103,
+        "flagged": 1,
+        "personal_history": 0
+      },
+      "recovery_late": {
+        "attempted": 532,
+        "scorable": 145,
+        "flagged": 2,
+        "personal_history": 0
+      },
+      "recovery_mid": {
+        "attempted": 167,
+        "scorable": 52,
+        "flagged": 1,
+        "personal_history": 0
+      },
+      "transition": {
+        "attempted": 22422,
+        "scorable": 1161,
+        "flagged": 8,
+        "personal_history": 0
+      }
+    },
+    "three_consecutive_flag_episodes": 1,
+    "attempted_hours": 43.975,
+    "scorable_hours": 2.3375
+  },
+  "normal_validation": {
+    "attempted": 32274,
+    "scorable": 658,
+    "coverage": 0.020387928363388486,
+    "flagged": 4,
+    "flag_fraction_scorable": 0.0060790273556231,
+    "personal_history": 104,
+    "fallback": 554,
+    "by_context": {
+      "high": {
+        "attempted": 1521,
+        "scorable": 0,
+        "flagged": 0,
+        "personal_history": 0
+      },
+      "low": {
+        "attempted": 1416,
+        "scorable": 244,
+        "flagged": 2,
+        "personal_history": 104
+      },
+      "moderate": {
+        "attempted": 5101,
+        "scorable": 41,
+        "flagged": 0,
+        "personal_history": 0
+      },
+      "recovery_early": {
+        "attempted": 470,
+        "scorable": 20,
+        "flagged": 0,
+        "personal_history": 0
+      },
+      "recovery_late": {
+        "attempted": 452,
+        "scorable": 70,
+        "flagged": 0,
+        "personal_history": 0
+      },
+      "recovery_mid": {
+        "attempted": 134,
+        "scorable": 9,
+        "flagged": 0,
+        "personal_history": 0
+      },
+      "transition": {
+        "attempted": 23180,
+        "scorable": 274,
+        "flagged": 2,
+        "personal_history": 0
+      }
+    },
+    "three_consecutive_flag_episodes": 0,
+    "attempted_hours": 44.825,
+    "scorable_hours": 0.9138888888888889
+  },
+  "development": {
+    "exact": {
+      "10": {
+        "total": 12,
+        "scorable": 12,
+        "flagged": 4,
+        "personal_history": 12
+      },
+      "5": {
+        "total": 12,
+        "scorable": 12,
+        "flagged": 6,
+        "personal_history": 12
+      }
+    },
+    "class0": {
+      "total": 1985,
+      "scorable": 1985,
+      "flagged": 34,
+      "personal_history": 1985
+    },
+    "positive_scope": "Class1 candidate_signals includes heart rate; pressure-only positives excluded",
+    "events_with_any_flag_last30": 6,
+    "events_with_3flags_last30": 5
+  },
+  "reserved": {
+    "exact": {
+      "10": {
+        "total": 12,
+        "scorable": 11,
+        "flagged": 6,
+        "personal_history": 11
+      },
+      "5": {
+        "total": 12,
+        "scorable": 12,
+        "flagged": 7,
+        "personal_history": 12
+      }
+    },
+    "class0": {
+      "total": 1257,
+      "scorable": 1256,
+      "flagged": 28,
+      "personal_history": 1254
+    },
+    "positive_scope": "Class1 candidate_signals includes heart rate; pressure-only positives excluded",
+    "events_with_any_flag_last30": 8,
+    "events_with_3flags_last30": 4
+  }
+}

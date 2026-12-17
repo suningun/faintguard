@@ -1,0 +1,9 @@
+feature,label,value
+recent_current_level_z,Current deviation (z),-0.6485888319889564
+recent_net_change_z,30s net change (z),-0.5129043633728215
+recent_sustained_drop_z,30s sustained drop (z),0.25684552869178223
+recent_relative_drop_30s,30s relative drop,0.02920387711444648
+change_60s_personal_z,60s change (z),-0.42092530668036665
+change_120s_personal_z,120s change (z),-0.4209225035830927
+relative_drop_60s,60s relative drop,0.024092928260213815
+relative_drop_120s,120s relative drop,0.024092771682028932

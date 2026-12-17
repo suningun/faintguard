@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "faintguard-model"
+version = "0.1.0"
+description = "Personal-reference pulse anomaly detection for the FaintGuard research prototype"
+requires-python = ">=3.13"
+dependencies = ["numpy", "scipy", "scikit-learn", "joblib", "matplotlib", "neurokit2==0.3.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
